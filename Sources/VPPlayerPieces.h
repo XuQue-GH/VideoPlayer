@@ -23,6 +23,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// 拖动中由外部塞进来，用于气泡显示
 - (void)updatePreviewImage:(nullable UIImage *)image timeText:(NSString *)timeText;
+- (void)updatePreviewTimeText:(NSString *)timeText;
 
 @end
 

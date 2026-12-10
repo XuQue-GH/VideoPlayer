@@ -1,14 +1,19 @@
 #import "VPPlayerPieces.h"
 #import "VPTheme.h"
 #import <AVFoundation/AVFoundation.h>
+#import "VPLog.h"
 
 #pragma mark - VPPreviewGenerator
 
 @interface VPPreviewGenerator ()
+@property (nonatomic, strong) AVURLAsset *asset;
 @property (nonatomic, strong) AVAssetImageGenerator *generator;
-@property (nonatomic, strong) dispatch_queue_t queue;
 @property (nonatomic, strong) NSMutableDictionary<NSNumber *, UIImage *> *cache;
-@property (nonatomic) NSInteger requestToken;
+@property (nonatomic) double pendingSeconds;
+@property (nonatomic, copy) void (^pendingCompletion)(UIImage *);
+@property (nonatomic) BOOL generating;
+@property (nonatomic) BOOL loggedAssetInfo;
+@property (nonatomic) BOOL loggedFirstSuccess;
 @end
 
 @implementation VPPreviewGenerator
@@ -16,47 +21,93 @@
 - (instancetype)initWithURL:(NSURL *)url {
     self = [super init];
     if (self) {
-        AVURLAsset *asset = [AVURLAsset URLAssetWithURL:url options:nil];
-        _generator = [AVAssetImageGenerator assetImageGeneratorWithAsset:asset];
+        _asset = [AVURLAsset URLAssetWithURL:url options:nil];
+        _generator = [AVAssetImageGenerator assetImageGeneratorWithAsset:_asset];
         _generator.appliesPreferredTrackTransform = YES;
-        _generator.maximumSize = CGSizeMake(360, 200);
-        _generator.requestedTimeToleranceBefore = CMTimeMakeWithSeconds(0.4, 600);
-        _generator.requestedTimeToleranceAfter = CMTimeMakeWithSeconds(0.4, 600);
-        _queue = dispatch_queue_create("com.personal.videoplayer.preview", DISPATCH_QUEUE_SERIAL);
+        _generator.maximumSize = CGSizeMake(400, 260);
+        _generator.requestedTimeToleranceBefore = CMTimeMakeWithSeconds(0.25, 600);
+        _generator.requestedTimeToleranceAfter = CMTimeMakeWithSeconds(0.25, 600);
         _cache = [NSMutableDictionary dictionary];
     }
     return self;
 }
 
+/// 拖动时每秒会来几十次请求，不能每次都排进队列——那样解码永远追不上手指，
+/// 结果全部因过期被丢掉，小窗就一直黑着。这里只保留「最新位置」一个任务：
+/// 在途任务结束后，如果手指已经移到别处，再按最新位置解一帧。
 - (void)requestPreviewAtTime:(double)seconds completion:(void (^)(UIImage *))completion {
     if (!isfinite(seconds) || seconds < 0) { seconds = 0; }
     NSInteger key = (NSInteger)llround(seconds * 2.0); // 0.5 秒一档
     UIImage *cached = self.cache[@(key)];
-    if (cached) {
-        completion(cached);
-        return;
-    }
-    self.requestToken += 1;
-    NSInteger token = self.requestToken;
+    if (cached) { completion(cached); return; }
+
+    self.pendingSeconds = seconds;
+    self.pendingCompletion = completion;
+    if (!self.generating) { [self startNextGeneration]; }
+}
+
+- (void)startNextGeneration {
+    if (!self.pendingCompletion || self.generating) { return; }
+    self.generating = YES;
+    [self logAssetInfoOnce];
+
+    double seconds = self.pendingSeconds;
+    NSInteger key = (NSInteger)llround(seconds * 2.0);
     CMTime time = CMTimeMakeWithSeconds(seconds, 600);
-    dispatch_async(self.queue, ^{
-        NSError *error = nil;
-        CGImageRef cg = [self.generator copyCGImageAtTime:time actualTime:NULL error:&error];
-        UIImage *image = nil;
-        if (cg) {
-            image = [UIImage imageWithCGImage:cg];
-            CGImageRelease(cg);
+    __weak typeof(self) weakSelf = self;
+
+    [self.generator generateCGImagesAsynchronouslyForTimes:@[[NSValue valueWithCMTime:time]]
+                                        completionHandler:^(CMTime requestedTime, CGImageRef image, CMTime actualTime, AVAssetImageGeneratorResult result, NSError *error) {
+        UIImage *ui = nil;
+        if (result == AVAssetImageGeneratorSucceeded && image != NULL) {
+            ui = [UIImage imageWithCGImage:image];
+        } else {
+            VPLogLine(@"Preview", @"取帧失败 %.2fs result=%ld %@ %ld %@", seconds, (long)result,
+                      error.domain ?: @"-", (long)error.code, error.localizedDescription ?: @"-");
         }
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (image && token == self.requestToken) {
-                if (self.cache.count > 60) { [self.cache removeAllObjects]; }
-                self.cache[@(key)] = image;
-                completion(image);
-            } else if (!image && token == self.requestToken) {
-                completion(nil);
+            __strong typeof(weakSelf) self2 = weakSelf;
+            if (!self2) { return; }
+            self2.generating = NO;
+            if (ui) {
+                if (self2.cache.count > 80) { [self2.cache removeAllObjects]; }
+                self2.cache[@(key)] = ui;
+                if (!self2.loggedFirstSuccess) {
+                    self2.loggedFirstSuccess = YES;
+                    VPLogLine(@"Preview", @"首帧成功 %.2fs %.0fx%.0f", seconds, ui.size.width, ui.size.height);
+                }
+            }
+            void (^completion)(UIImage *) = self2.pendingCompletion;
+            if (fabs(self2.pendingSeconds - seconds) <= 0.25) {
+                self2.pendingCompletion = nil;
+                if (completion) { completion(ui); }
+            } else {
+                [self2 startNextGeneration];
             }
         });
-    });
+    }];
+}
+
+- (void)logAssetInfoOnce {
+    if (self.loggedAssetInfo) { return; }
+    self.loggedAssetInfo = YES;
+
+    AVAssetTrack *track = [self.asset tracksWithMediaType:AVMediaTypeVideo].firstObject;
+    if (!track) {
+        VPLogLine(@"Preview", @"没有视频轨，无法取帧");
+        return;
+    }
+    char code[5] = {0};
+    if (track.formatDescriptions.count > 0) {
+        CMFormatDescriptionRef desc = (__bridge CMFormatDescriptionRef)track.formatDescriptions.firstObject;
+        FourCharCode sub = CMFormatDescriptionGetMediaSubType(desc);
+        code[0] = (char)(sub >> 24);
+        code[1] = (char)(sub >> 16);
+        code[2] = (char)(sub >> 8);
+        code[3] = (char)sub;
+    }
+    CGSize size = track.naturalSize;
+    VPLogLine(@"Preview", @"视频轨 '%s' %.0fx%.0f", code, size.width, size.height);
 }
 
 @end
@@ -190,6 +241,10 @@
 - (void)updatePreviewImage:(UIImage *)image timeText:(NSString *)timeText {
     self.bubbleImage.image = image;
     self.bubblePlaceholder.hidden = (image != nil);
+    self.bubbleLabel.text = [NSString stringWithFormat:@"  %@", timeText];
+}
+
+- (void)updatePreviewTimeText:(NSString *)timeText {
     self.bubbleLabel.text = [NSString stringWithFormat:@"  %@", timeText];
 }
 

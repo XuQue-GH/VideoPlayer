@@ -344,7 +344,11 @@
         // 有的文件开头没有关键帧，退一步取 0 秒再试一次。
         cg = [generator copyCGImageAtTime:kCMTimeZero actualTime:NULL error:NULL];
     }
-    if (!cg) { return nil; }
+    if (!cg) {
+        VPLogLine(@"Library", @"缩略图失败 %@：%@ %ld", item.url.lastPathComponent,
+                  error.domain ?: @"-", (long)error.code);
+        return nil;
+    }
     UIImage *image = [UIImage imageWithCGImage:cg];
     CGImageRelease(cg);
     return image;

@@ -839,7 +839,9 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     [self cancelHide];
     self.elapsedLabel.text = VPClock(target);
     self.remainingLabel.text = [@"-" stringByAppendingString:VPClock(MAX(0, duration - target))];
-    [self.scrubBar updatePreviewImage:nil timeText:VPClock(target)];
+    // 只更新时间，保留上一帧画面，避免拖动过程中小窗反复闪黑
+    [self.scrubBar updatePreviewTimeText:VPClock(target)];
+    if (began) { [self.scrubBar updatePreviewImage:nil timeText:VPClock(target)]; }
     __weak typeof(self) weakSelf = self;
     [self.preview requestPreviewAtTime:target completion:^(UIImage *image) {
         [weakSelf.scrubBar updatePreviewImage:image timeText:VPClock(target)];
