@@ -19,16 +19,29 @@
     double _lastPosition;
     BOOL _wasPlaying;
     BOOL _reportedEnd;
+    BOOL _loggedVideoOut;
     __weak UIView *_drawableView;
 }
 
-+ (instancetype)sharedEngine {
-    static VPPlayerEngine *engine = nil;
+/// 关闭播放页时不能在主线程释放 VLCMediaPlayer（MKV 会卡住主线程被看门狗杀掉），
+/// 统一丢到后台串行队列里延迟释放；同时最多保留 2 个，避免内存一直涨。
++ (void)retirePlayer:(VLCMediaPlayer *)player {
+    if (!player) { return; }
+    static dispatch_queue_t queue;
+    static NSMutableArray<VLCMediaPlayer *> *retired;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        engine = [[VPPlayerEngine alloc] init];
+        queue = dispatch_queue_create("com.personal.videoplayer.retire", DISPATCH_QUEUE_SERIAL);
+        retired = [NSMutableArray array];
     });
-    return engine;
+    player.delegate = nil;
+    dispatch_async(queue, ^{
+        [retired addObject:player];
+        VPLogLine(@"Player", @"回收旧播放器，队列 %lu 个", (unsigned long)retired.count);
+        while (retired.count > 2) {
+            [retired removeObjectAtIndex:0]; // 真正释放发生在后台线程
+        }
+    });
 }
 
 - (instancetype)init {
@@ -61,6 +74,7 @@
     _url = url;
     _started = NO;
     _reportedEnd = NO;
+    _loggedVideoOut = NO;
     _lastPosition = 0;
     _wasPlaying = NO;
     _timeLockUntil = nil;
@@ -75,7 +89,13 @@
 - (void)dealloc {
     [_timer invalidate];
     _stopping = YES;
-    [_player stop];
+    VLCMediaPlayer *player = _player;
+    _player = nil;
+    if (player) {
+        player.delegate = nil;
+        player.drawable = nil;
+        [VPPlayerEngine retirePlayer:player];
+    }
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
@@ -505,6 +525,12 @@ static NSString *VPStatusName(VPPlayerStatus status) {
                 }
                 break;
             case VLCMediaPlayerStatePlaying:
+                if (!self->_loggedVideoOut) {
+                    self->_loggedVideoOut = YES;
+                    CGSize videoSize = self->_player.videoSize;
+                    VPLogLine(@"Player", @"画面输出=%@ 尺寸=%.0fx%.0f",
+                              self->_player.hasVideoOut ? @"有" : @"无", videoSize.width, videoSize.height);
+                }
                 self.status = VPPlayerStatusPlaying;
                 [self applyPlaybackPreferences];
                 break;

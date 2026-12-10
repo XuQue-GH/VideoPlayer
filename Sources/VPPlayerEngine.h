@@ -39,10 +39,6 @@ typedef NS_ENUM(NSInteger, VPFitMode) {
 @property (nonatomic, copy, nullable) void (^onTimeChange)(void);
 @property (nonatomic, copy, nullable) void (^onEnd)(void);
 
-/// 全局只保留一个播放器实例：MKV 这类文件在释放 VLCMediaPlayer 时，
-/// libvlc 的收尾线程可能长时间不退出，卡住主线程被系统看门狗杀掉。
-/// 复用同一个实例，关掉播放页时只停止、不销毁。
-+ (instancetype)sharedEngine;
 - (void)loadURL:(NSURL *)url;
 
 - (instancetype)initWithURL:(NSURL *)url;
