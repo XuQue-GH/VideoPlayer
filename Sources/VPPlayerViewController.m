@@ -116,6 +116,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     [self.engine attachView:self.surface];
     self.preview = [[VPPreviewGenerator alloc] initWithURL:self.item.url];
     self.scrubBar.videoAspectRatio = self.preview.aspectRatio;
+    [self syncPreviewGeometry];
     self.titleLabel.text = self.item.name;
     VPLogLine(@"PlayerUI", @"打开 %@ %.1f MB 时长 %.0f 秒 格式 %@",
               self.item.name, self.item.byteCount / 1024.0 / 1024.0, self.item.duration,
@@ -1099,6 +1100,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     self.engine = [self makeEngineForItem:self.item];
     self.preview = [[VPPreviewGenerator alloc] initWithURL:self.item.url];
     self.scrubBar.videoAspectRatio = self.preview.aspectRatio;
+    [self syncPreviewGeometry];
     self.endedOverlay.hidden = YES;
     self.failedOverlay.hidden = YES;
     [self startEngineRestoringProgress];
@@ -1137,6 +1139,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 #pragma mark - 引擎回调
 
 - (void)engineStatusChanged {
+    [self syncPreviewGeometry];
     VPPlayerStatus status = self.engine.status;
     self.endedOverlay.hidden = !(status == VPPlayerStatusEnded && self.loopMode == VPLoopModeOff);
     self.failedOverlay.hidden = (status != VPPlayerStatusFailed);
@@ -1158,6 +1161,22 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     } else if (status == VPPlayerStatusPaused || status == VPPlayerStatusEnded || status == VPPlayerStatusFailed) {
         [self cancelHide];
         [self showControlsTemporarily];
+    }
+}
+
+/// 视频尺寸和时长可能要到真正解码后才知道（MKV 之类 AVFoundation 读不出来），
+/// 拿到后同步给预览：竖屏视频显示竖屏小窗，VLC 取帧也需要时长算位置。
+- (void)syncPreviewGeometry {
+    CGSize size = self.engine.videoSize;
+    if (size.width > 1 && size.height > 1) {
+        CGFloat ratio = size.width / size.height;
+        if (fabs(self.scrubBar.videoAspectRatio - ratio) > 0.01) {
+            self.scrubBar.videoAspectRatio = ratio;
+        }
+    }
+    double duration = self.engine.duration;
+    if (duration > 0 && fabs(self.preview.duration - duration) > 0.5) {
+        self.preview.duration = duration;
     }
 }
 

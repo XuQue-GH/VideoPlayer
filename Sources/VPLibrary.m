@@ -3,6 +3,7 @@
 #import "VPLog.h"
 #import <AVFoundation/AVFoundation.h>
 #import <CommonCrypto/CommonDigest.h>
+#import <MobileVLCKit/MobileVLCKit.h>
 
 @implementation VPVideoItem
 
@@ -23,6 +24,36 @@
 
 @end
 
+#pragma mark - VLC 缩略图（AVFoundation 打不开的封装，比如 MKV）
+
+@interface VPVLCThumbnailRequest : NSObject <VLCMediaThumbnailerDelegate>
+@property (nonatomic, strong) VLCMediaThumbnailer *thumbnailer;
+@property (nonatomic, copy) void (^completion)(UIImage *);
+@property (nonatomic) BOOL finished;
+@end
+
+@implementation VPVLCThumbnailRequest
+
+- (void)finishWithImage:(nullable UIImage *)image {
+    if (self.finished) { return; }
+    self.finished = YES;
+    self.thumbnailer = nil;
+    void (^completion)(UIImage *) = self.completion;
+    self.completion = nil;
+    if (completion) { completion(image); }
+}
+
+- (void)mediaThumbnailer:(VLCMediaThumbnailer *)mediaThumbnailer didFinishThumbnail:(CGImageRef)thumbnail {
+    UIImage *image = thumbnail ? [UIImage imageWithCGImage:thumbnail] : nil;
+    dispatch_async(dispatch_get_main_queue(), ^{ [self finishWithImage:image]; });
+}
+
+- (void)mediaThumbnailerDidTimeOut:(VLCMediaThumbnailer *)mediaThumbnailer {
+    dispatch_async(dispatch_get_main_queue(), ^{ [self finishWithImage:nil]; });
+}
+
+@end
+
 @interface VPLibrary ()
 @property (nonatomic, readwrite) NSURL *folderURL;
 @property (nonatomic, readwrite) NSArray<VPVideoItem *> *items;
@@ -30,6 +61,7 @@
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSNumber *> *durationCache;
 @property (nonatomic, strong) NSURL *thumbFolderURL;
 @property (nonatomic, strong) dispatch_queue_t workQueue;
+@property (nonatomic, strong) NSMutableSet<VPVLCThumbnailRequest *> *activeThumbRequests;
 @end
 
 @implementation VPLibrary
@@ -51,6 +83,7 @@
         _thumbCache.countLimit = 120;
         _durationCache = [NSMutableDictionary dictionary];
         _workQueue = dispatch_queue_create("com.personal.videoplayer.library", DISPATCH_QUEUE_SERIAL);
+        _activeThumbRequests = [NSMutableSet set];
 
         NSFileManager *fm = [NSFileManager defaultManager];
         NSURL *documents = [fm URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
@@ -166,8 +199,18 @@
         NSError *error = nil;
         AVKeyValueStatus status = [asset statusOfValueForKey:@"duration" error:&error];
         if (status != AVKeyValueStatusLoaded) {
-            VPLogLine(@"Library", @"读时长失败 %@：%@", item.url.lastPathComponent,
+            VPLogLine(@"Library", @"读时长失败 %@：%@，改用 VLC 解析", item.url.lastPathComponent,
                       error.localizedDescription ?: @"未知错误");
+            dispatch_async(weakSelf.workQueue, ^{
+                double seconds = [weakSelf vlcDurationForURL:item.url];
+                if (seconds <= 0) { return; }
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    item.duration = seconds;
+                    weakSelf.durationCache[[weakSelf cacheKeyForURL:item.url]] = @(seconds);
+                    [weakSelf saveDurationCache];
+                    [[NSNotificationCenter defaultCenter] postNotificationName:@"VPLibraryItemUpdated" object:item];
+                });
+            });
             return;
         }
         double seconds = CMTimeGetSeconds(asset.duration);
@@ -315,13 +358,28 @@
                 [UIImageJPEGRepresentation(image, 0.82) writeToURL:thumbURL atomically:YES];
             }
         }
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (image) {
+        if (image) {
+            dispatch_async(dispatch_get_main_queue(), ^{
                 [self.thumbCache setObject:image forKey:key];
                 completion(image);
-            } else {
-                completion(nil);
-            }
+            });
+            return;
+        }
+        // AVFoundation 打不开（MKV 等），回主线程用 VLC 取一帧
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self vlcThumbnailForItem:item completion:^(UIImage *vlcImage) {
+                if (!vlcImage) {
+                    completion(nil);
+                    return;
+                }
+                dispatch_async(self.workQueue, ^{
+                    [UIImageJPEGRepresentation(vlcImage, 0.82) writeToURL:thumbURL atomically:YES];
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        [self.thumbCache setObject:vlcImage forKey:key];
+                        completion(vlcImage);
+                    });
+                });
+            }];
         });
     });
 }
@@ -345,13 +403,55 @@
         cg = [generator copyCGImageAtTime:kCMTimeZero actualTime:NULL error:NULL];
     }
     if (!cg) {
-        VPLogLine(@"Library", @"缩略图失败 %@：%@ %ld", item.url.lastPathComponent,
+        VPLogLine(@"Library", @"缩略图失败 %@：%@ %ld，改用 VLC", item.url.lastPathComponent,
                   error.domain ?: @"-", (long)error.code);
         return nil;
     }
     UIImage *image = [UIImage imageWithCGImage:cg];
     CGImageRelease(cg);
     return image;
+}
+
+#pragma mark - VLC 兜底（MKV 等 AVFoundation 不支持的封装）
+
+- (double)vlcDurationForURL:(NSURL *)url {
+    VLCMedia *media = [VLCMedia mediaWithURL:url];
+    [media parseWithOptions:VLCMediaParseLocal];
+    VLCTime *length = [media lengthWaitUntilDate:[NSDate dateWithTimeIntervalSinceNow:3.0]];
+    double seconds = length.intValue / 1000.0;
+    if (!isfinite(seconds) || seconds <= 0) {
+        VPLogLine(@"Library", @"VLC 读时长失败 %@", url.lastPathComponent);
+        return 0;
+    }
+    VPLogLine(@"Library", @"VLC 读时长成功 %@ %.1f 秒", url.lastPathComponent, seconds);
+    return seconds;
+}
+
+- (void)vlcThumbnailForItem:(VPVideoItem *)item completion:(void (^)(UIImage *))completion {
+    VLCMedia *media = [VLCMedia mediaWithURL:item.url];
+    VPVLCThumbnailRequest *request = [VPVLCThumbnailRequest new];
+
+    VLCMediaThumbnailer *thumbnailer = [VLCMediaThumbnailer thumbnailerWithMedia:media andDelegate:request];
+    request.thumbnailer = thumbnailer;
+    thumbnailer.thumbnailWidth = 640;
+    thumbnailer.thumbnailHeight = 360;
+    thumbnailer.snapshotPosition = 0.12f;
+
+    __weak typeof(self) weakSelf = self;
+    __weak VPVLCThumbnailRequest *weakRequest = request;
+    request.completion = ^(UIImage *image) {
+        VPLogLine(@"Library", @"VLC 缩略图 %@ %@", item.url.lastPathComponent, image ? @"成功" : @"失败");
+        if (completion) { completion(image); }
+        [weakSelf.activeThumbRequests removeObject:weakRequest];
+    };
+
+    [self.activeThumbRequests addObject:request];
+    [thumbnailer fetchThumbnail];
+
+    // 兜底：缩略图器自己的超时不触发时，也别让请求挂着
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(8.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [request finishWithImage:nil];
+    });
 }
 
 #pragma mark - 播放进度

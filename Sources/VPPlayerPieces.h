@@ -7,6 +7,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// 视频显示宽高比（已考虑拍摄旋转），取不到时按 16:9
 @property (nonatomic, readonly) CGFloat aspectRatio;
 
+/// VLC 兜底取帧需要先知道时长，播放页拿到后回填
+@property (nonatomic) double duration;
+
 - (instancetype)initWithURL:(NSURL *)url;
 
 /// completion 一定在主线程回调；取不到帧时 image 为 nil。

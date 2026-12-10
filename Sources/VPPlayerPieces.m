@@ -2,10 +2,11 @@
 #import "VPTheme.h"
 #import <AVFoundation/AVFoundation.h>
 #import "VPLog.h"
+#import <MobileVLCKit/MobileVLCKit.h>
 
 #pragma mark - VPPreviewGenerator
 
-@interface VPPreviewGenerator ()
+@interface VPPreviewGenerator () <VLCMediaThumbnailerDelegate>
 @property (nonatomic, strong) AVURLAsset *asset;
 @property (nonatomic, strong) AVAssetImageGenerator *generator;
 @property (nonatomic, strong) NSMutableDictionary<NSNumber *, UIImage *> *cache;
@@ -14,6 +15,11 @@
 @property (nonatomic) BOOL generating;
 @property (nonatomic) BOOL loggedAssetInfo;
 @property (nonatomic) BOOL loggedFirstSuccess;
+@property (nonatomic, strong) NSURL *url;
+@property (nonatomic) BOOL usesVLC;                 // AVFoundation 打不开的封装（MKV 等）走 VLC 取帧
+@property (nonatomic, strong) VLCMediaThumbnailer *activeThumbnailer;
+@property (nonatomic) double generationSeconds;
+@property (nonatomic) NSInteger generationKey;
 @end
 
 @implementation VPPreviewGenerator
@@ -21,12 +27,16 @@
 - (instancetype)initWithURL:(NSURL *)url {
     self = [super init];
     if (self) {
+        _url = url;
         _asset = [AVURLAsset URLAssetWithURL:url options:nil];
-        _generator = [AVAssetImageGenerator assetImageGeneratorWithAsset:_asset];
-        _generator.appliesPreferredTrackTransform = YES;
-        _generator.maximumSize = CGSizeMake(640, 640);
-        _generator.requestedTimeToleranceBefore = CMTimeMakeWithSeconds(0.25, 600);
-        _generator.requestedTimeToleranceAfter = CMTimeMakeWithSeconds(0.25, 600);
+        _usesVLC = ([_asset tracksWithMediaType:AVMediaTypeVideo].count == 0);
+        if (!_usesVLC) {
+            _generator = [AVAssetImageGenerator assetImageGeneratorWithAsset:_asset];
+            _generator.appliesPreferredTrackTransform = YES;
+            _generator.maximumSize = CGSizeMake(640, 640);
+            _generator.requestedTimeToleranceBefore = CMTimeMakeWithSeconds(0.25, 600);
+            _generator.requestedTimeToleranceAfter = CMTimeMakeWithSeconds(0.25, 600);
+        }
         _cache = [NSMutableDictionary dictionary];
         _aspectRatio = [self computeAspectRatio];
     }
@@ -60,10 +70,14 @@
 
 - (void)startNextGeneration {
     if (!self.pendingCompletion || self.generating) { return; }
-    self.generating = YES;
     [self logAssetInfoOnce];
 
     double seconds = self.pendingSeconds;
+    if (self.usesVLC) {
+        [self startVLCGenerationForSeconds:seconds];
+        return;
+    }
+    self.generating = YES;
     NSInteger key = (NSInteger)llround(seconds * 2.0);
     CMTime time = CMTimeMakeWithSeconds(seconds, 600);
     __weak typeof(self) weakSelf = self;
@@ -100,13 +114,71 @@
     }];
 }
 
+#pragma mark VLC 取帧（MKV / AVI 等）
+
+- (void)startVLCGenerationForSeconds:(double)seconds {
+    if (self.duration <= 0) {
+        VPLogLine(@"Preview", @"VLC 取帧跳过：时长未知");
+        void (^completion)(UIImage *) = self.pendingCompletion;
+        self.pendingCompletion = nil;
+        if (completion) { completion(nil); }
+        return;
+    }
+    self.generating = YES;
+    self.generationSeconds = seconds;
+    self.generationKey = (NSInteger)llround(seconds * 2.0);
+
+    VLCMedia *media = [VLCMedia mediaWithURL:self.url];
+    VLCMediaThumbnailer *thumbnailer = [VLCMediaThumbnailer thumbnailerWithMedia:media andDelegate:self];
+    thumbnailer.thumbnailWidth = 640;
+    thumbnailer.thumbnailHeight = 640;
+    thumbnailer.snapshotPosition = (float)MIN(MAX(seconds / self.duration, 0.0), 0.995);
+    self.activeThumbnailer = thumbnailer;
+    [thumbnailer fetchThumbnail];
+}
+
+- (void)mediaThumbnailer:(VLCMediaThumbnailer *)mediaThumbnailer didFinishThumbnail:(CGImageRef)thumbnail {
+    UIImage *image = thumbnail ? [UIImage imageWithCGImage:thumbnail] : nil;
+    if (!image) { VPLogLine(@"Preview", @"VLC 取帧失败 %.2fs", self.generationSeconds); }
+    dispatch_async(dispatch_get_main_queue(), ^{ [self finishVLCGenerationWithImage:image]; });
+}
+
+- (void)mediaThumbnailerDidTimeOut:(VLCMediaThumbnailer *)mediaThumbnailer {
+    VPLogLine(@"Preview", @"VLC 取帧超时 %.2fs", self.generationSeconds);
+    dispatch_async(dispatch_get_main_queue(), ^{ [self finishVLCGenerationWithImage:nil]; });
+}
+
+- (void)finishVLCGenerationWithImage:(UIImage *)image {
+    self.activeThumbnailer = nil;
+    self.generating = NO;
+
+    double seconds = self.generationSeconds;
+    NSInteger key = self.generationKey;
+    if (image) {
+        if (self.cache.count > 80) { [self.cache removeAllObjects]; }
+        self.cache[@(key)] = image;
+        if (!self.loggedFirstSuccess) {
+            self.loggedFirstSuccess = YES;
+            VPLogLine(@"Preview", @"VLC 首帧成功 %.2fs %.0fx%.0f", seconds, image.size.width, image.size.height);
+        }
+    }
+
+    void (^completion)(UIImage *) = self.pendingCompletion;
+    if (fabs(self.pendingSeconds - seconds) <= 0.35) {
+        self.pendingCompletion = nil;
+        if (completion) { completion(image); }
+    } else {
+        [self startNextGeneration];
+    }
+}
+
 - (void)logAssetInfoOnce {
     if (self.loggedAssetInfo) { return; }
     self.loggedAssetInfo = YES;
 
     AVAssetTrack *track = [self.asset tracksWithMediaType:AVMediaTypeVideo].firstObject;
     if (!track) {
-        VPLogLine(@"Preview", @"没有视频轨，无法取帧");
+        VPLogLine(@"Preview", @"没有视频轨，改用 VLC 取帧");
         return;
     }
     char code[5] = {0};
