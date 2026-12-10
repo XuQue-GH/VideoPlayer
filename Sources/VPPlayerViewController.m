@@ -115,6 +115,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     self.engine = [self makeEngineForItem:self.item];
     [self.engine attachView:self.surface];
     self.preview = [[VPPreviewGenerator alloc] initWithURL:self.item.url];
+    self.scrubBar.videoAspectRatio = self.preview.aspectRatio;
     self.titleLabel.text = self.item.name;
     VPLogLine(@"PlayerUI", @"打开 %@ %.1f MB 时长 %.0f 秒 格式 %@",
               self.item.name, self.item.byteCount / 1024.0 / 1024.0, self.item.duration,
@@ -1097,6 +1098,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 
     self.engine = [self makeEngineForItem:self.item];
     self.preview = [[VPPreviewGenerator alloc] initWithURL:self.item.url];
+    self.scrubBar.videoAspectRatio = self.preview.aspectRatio;
     self.endedOverlay.hidden = YES;
     self.failedOverlay.hidden = YES;
     [self startEngineRestoringProgress];
@@ -1107,6 +1109,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 - (void)startEngineRestoringProgress {
     [self.engine attachView:self.surface];
     self.preview = [[VPPreviewGenerator alloc] initWithURL:self.item.url];
+    self.scrubBar.videoAspectRatio = self.preview.aspectRatio;
     self.titleLabel.text = self.item.name;
 
     double resume = 0;

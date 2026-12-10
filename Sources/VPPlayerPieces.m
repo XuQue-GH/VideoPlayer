@@ -24,12 +24,24 @@
         _asset = [AVURLAsset URLAssetWithURL:url options:nil];
         _generator = [AVAssetImageGenerator assetImageGeneratorWithAsset:_asset];
         _generator.appliesPreferredTrackTransform = YES;
-        _generator.maximumSize = CGSizeMake(400, 260);
+        _generator.maximumSize = CGSizeMake(640, 640);
         _generator.requestedTimeToleranceBefore = CMTimeMakeWithSeconds(0.25, 600);
         _generator.requestedTimeToleranceAfter = CMTimeMakeWithSeconds(0.25, 600);
         _cache = [NSMutableDictionary dictionary];
+        _aspectRatio = [self computeAspectRatio];
     }
     return self;
+}
+
+- (CGFloat)computeAspectRatio {
+    AVAssetTrack *track = [self.asset tracksWithMediaType:AVMediaTypeVideo].firstObject;
+    if (!track) { return 16.0 / 9.0; }
+    CGSize natural = track.naturalSize;
+    CGRect rect = CGRectApplyAffineTransform(CGRectMake(0, 0, natural.width, natural.height), track.preferredTransform);
+    CGFloat w = fabs(rect.size.width);
+    CGFloat h = fabs(rect.size.height);
+    if (w < 1 || h < 1) { return 16.0 / 9.0; }
+    return w / h;
 }
 
 /// 拖动时每秒会来几十次请求，不能每次都排进队列——那样解码永远追不上手指，
@@ -125,6 +137,8 @@
 @property (nonatomic, strong) UIImageView *bubbleImage;
 @property (nonatomic, strong) UILabel *bubbleLabel;
 @property (nonatomic, strong) UILabel *bubblePlaceholder;
+@property (nonatomic, strong) UIView *bubbleCard;
+@property (nonatomic, strong) UIView *bubbleArrow;
 @end
 
 @implementation VPScrubBar
@@ -134,6 +148,7 @@
     if (self) {
         _progress = 0;
         _scrubEnabled = YES;
+        _videoAspectRatio = 16.0 / 9.0;
 
         _trackBackground = [[UIView alloc] init];
         _trackBackground.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.22];
@@ -163,45 +178,58 @@
 }
 
 - (void)buildBubble {
-    _bubble = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 184, 124)];
+    _bubble = [[UIView alloc] initWithFrame:CGRectZero];
     _bubble.backgroundColor = [UIColor clearColor];
     _bubble.hidden = YES;
     _bubble.userInteractionEnabled = NO;
     [self addSubview:_bubble];
 
-    UIView *card = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 184, 112)];
-    card.backgroundColor = [UIColor blackColor];
-    card.layer.cornerRadius = 12;
-    card.layer.cornerCurve = kCACornerCurveContinuous;
-    card.layer.borderWidth = 0.5;
-    card.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.18].CGColor;
-    card.clipsToBounds = YES;
-    [_bubble addSubview:card];
+    _bubbleCard = [[UIView alloc] initWithFrame:CGRectZero];
+    _bubbleCard.backgroundColor = [UIColor blackColor];
+    _bubbleCard.layer.cornerRadius = 12;
+    _bubbleCard.layer.cornerCurve = kCACornerCurveContinuous;
+    _bubbleCard.layer.borderWidth = 0.5;
+    _bubbleCard.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.18].CGColor;
+    _bubbleCard.clipsToBounds = YES;
+    [_bubble addSubview:_bubbleCard];
 
-    _bubbleImage = [[UIImageView alloc] initWithFrame:CGRectMake(0, 0, 184, 112)];
+    _bubbleImage = [[UIImageView alloc] initWithFrame:CGRectZero];
     _bubbleImage.contentMode = UIViewContentModeScaleAspectFill;
     _bubbleImage.clipsToBounds = YES;
-    [card addSubview:_bubbleImage];
+    [_bubbleCard addSubview:_bubbleImage];
 
-    _bubblePlaceholder = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, 184, 112)];
+    _bubblePlaceholder = [[UILabel alloc] initWithFrame:CGRectZero];
     _bubblePlaceholder.text = @"预览";
     _bubblePlaceholder.textColor = [UIColor colorWithWhite:1.0 alpha:0.35];
     _bubblePlaceholder.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
     _bubblePlaceholder.textAlignment = NSTextAlignmentCenter;
-    [card addSubview:_bubblePlaceholder];
+    [_bubbleCard addSubview:_bubblePlaceholder];
 
-    _bubbleLabel = [[UILabel alloc] initWithFrame:CGRectMake(8, 112 - 26, 168, 20)];
+    _bubbleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
     _bubbleLabel.font = [UIFont monospacedDigitSystemFontOfSize:11 weight:UIFontWeightSemibold];
     _bubbleLabel.textColor = [UIColor whiteColor];
     _bubbleLabel.textAlignment = NSTextAlignmentLeft;
-    [card addSubview:_bubbleLabel];
+    [_bubbleCard addSubview:_bubbleLabel];
 
-    UIView *arrow = [[UIView alloc] initWithFrame:CGRectMake(184 / 2.0 - 6, 110, 12, 12)];
-    arrow.backgroundColor = [UIColor blackColor];
-    arrow.transform = CGAffineTransformMakeRotation(M_PI_4);
-    arrow.layer.borderWidth = 0.5;
-    arrow.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.18].CGColor;
-    [_bubble insertSubview:arrow belowSubview:card];
+    _bubbleArrow = [[UIView alloc] initWithFrame:CGRectZero];
+    _bubbleArrow.backgroundColor = [UIColor blackColor];
+    _bubbleArrow.transform = CGAffineTransformMakeRotation(M_PI_4);
+    _bubbleArrow.layer.borderWidth = 0.5;
+    _bubbleArrow.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.18].CGColor;
+    [_bubble insertSubview:_bubbleArrow belowSubview:_bubbleCard];
+}
+
+/// 预览卡片按视频比例算尺寸：横屏视频是横的，竖屏视频就是竖的。
+- (CGSize)bubbleCardSize {
+    CGFloat maxWidth = 184, maxHeight = 240;
+    CGFloat ratio = self.videoAspectRatio > 0 ? self.videoAspectRatio : 16.0 / 9.0;
+    ratio = MIN(MAX(ratio, 0.45), 2.4);
+
+    CGFloat w = maxWidth;
+    CGFloat h = w / ratio;
+    if (h > maxHeight) { h = maxHeight; w = h * ratio; }
+    if (h < 56) { h = 56; w = h * ratio; }
+    return CGSizeMake(round(w), round(h));
 }
 
 - (void)layoutSubviews {
@@ -220,10 +248,18 @@
     self.thumb.layer.cornerRadius = thumbSize / 2.0;
 
     if (_dragging) {
-        CGFloat bubbleWidth = 184;
+        CGSize card = [self bubbleCardSize];
+        CGFloat bubbleWidth = card.width;
+        CGFloat cardHeight = card.height;
         CGFloat x = width * ratio - bubbleWidth / 2.0;
         x = MIN(MAX(x, 0), MAX(0, width - bubbleWidth));
-        self.bubble.frame = CGRectMake(x, -128, bubbleWidth, 124);
+
+        self.bubble.frame = CGRectMake(x, -(cardHeight + 10), bubbleWidth, cardHeight + 10);
+        self.bubbleCard.frame = CGRectMake(0, 0, bubbleWidth, cardHeight);
+        self.bubbleImage.frame = self.bubbleCard.bounds;
+        self.bubblePlaceholder.frame = self.bubbleCard.bounds;
+        self.bubbleLabel.frame = CGRectMake(8, cardHeight - 24, bubbleWidth - 16, 18);
+        self.bubbleArrow.frame = CGRectMake(bubbleWidth / 2.0 - 6, cardHeight - 5, 12, 12);
     }
 }
 

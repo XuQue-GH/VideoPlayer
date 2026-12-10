@@ -4,6 +4,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// 拖动进度条时的小窗预览：按目标时间取一帧，带缓存，避免拖动时抖动。
 @interface VPPreviewGenerator : NSObject
+/// 视频显示宽高比（已考虑拍摄旋转），取不到时按 16:9
+@property (nonatomic, readonly) CGFloat aspectRatio;
 
 - (instancetype)initWithURL:(NSURL *)url;
 
@@ -20,6 +22,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) BOOL scrubEnabled;
 @property (nonatomic, copy, nullable) void (^onScrub)(double ratio, BOOL began);
 @property (nonatomic, copy, nullable) void (^onCommit)(double ratio);
+/// 预览小窗按视频比例显示：竖屏视频就是竖的
+@property (nonatomic) CGFloat videoAspectRatio;
 
 /// 拖动中由外部塞进来，用于气泡显示
 - (void)updatePreviewImage:(nullable UIImage *)image timeText:(NSString *)timeText;
