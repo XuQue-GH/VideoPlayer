@@ -1158,7 +1158,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 
     if (status == VPPlayerStatusPlaying && !self.didPrefetchFrames) {
         self.didPrefetchFrames = YES;
-        [self.preview prefetchFramesForDuration:self.engine.duration];
+        [self.preview prefetchFramesForDuration:self.engine.duration fromTime:self.engine.currentTime];
     }
 
     if (status == VPPlayerStatusPlaying && !self.sidecarChecked) {

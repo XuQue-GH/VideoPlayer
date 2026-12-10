@@ -14,7 +14,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// completion 一定在主线程回调；取不到帧时 image 为 nil。
 - (void)requestPreviewAtTime:(double)seconds completion:(void (^)(UIImage * _Nullable image))completion;
-- (void)prefetchFramesForDuration:(double)duration;
+- (void)prefetchFramesForDuration:(double)duration fromTime:(double)current;
 
 @end
 

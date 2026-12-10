@@ -86,12 +86,22 @@
 
 /// MKV 这类只能靠 VLC 取帧的文件，进播放页后先在后台把整条进度铺一遍（2 秒一帧，最多 24 帧），
 /// 拖动时优先命中附近已解好的帧，体感就不再是一格一格等。
-- (void)prefetchFramesForDuration:(double)duration {
+- (void)prefetchFramesForDuration:(double)duration fromTime:(double)current {
     if (!self.usesVLC || duration <= 0.5) { return; }
-    double step = duration > 48 ? duration / 24.0 : 2.0;
+    // 一秒一帧，最多 120 帧；从当前播放位置向两边扩散，手最容易拖到的地方先铺好
+    NSInteger maxFrames = 120;
+    NSInteger total = (NSInteger)floor(duration);
+    if (total > maxFrames) { total = maxFrames; }
     NSMutableArray<NSNumber *> *targets = [NSMutableArray array];
-    for (double t = 0.5; t < duration - 0.5; t += step) {
-        [targets addObject:@(t)];
+    NSInteger center = (NSInteger)llround(MIN(MAX(current, 0.5), duration - 0.5));
+    [targets addObject:@((double)center)];
+    for (NSInteger offset = 1; targets.count < (NSUInteger)total; offset++) {
+        BOOL added = NO;
+        NSInteger right = center + offset;
+        NSInteger left = center - offset;
+        if (right <= (NSInteger)duration - 1) { [targets addObject:@((double)right)]; added = YES; }
+        if (left >= 1 && targets.count < (NSUInteger)total) { [targets addObject:@((double)left)]; added = YES; }
+        if (!added) { break; }
     }
     self.prefetchQueue = targets;
     [self pumpPrefetch];
