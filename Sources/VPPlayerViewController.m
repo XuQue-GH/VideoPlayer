@@ -614,22 +614,19 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     return button;
 }
 
-/// SF Symbols 只有 10/15/30… 这些带数字的快进退图标，没有 5 的版本。
-/// 所以拿纯箭头当底，自己把秒数画在圆圈中间，得到和系统同款的「箭头 + 5」。
+/// 快退 / 快进按钮图标：胶囊描边 + 实心三角 + 数字 5。
+/// SF Symbols 没有 5 秒的版本，整套自己画；快进时只镜像箭头位置，数字始终正向。
 - (UIImage *)seekIconNamed:(NSString *)symbol seconds:(NSInteger)seconds pointSize:(CGFloat)pointSize {
-    UIImageSymbolConfiguration *configuration =
-        [UIImageSymbolConfiguration configurationWithPointSize:pointSize weight:UIFontWeightSemibold];
-    UIImage *base = [UIImage systemImageNamed:symbol withConfiguration:configuration];
-    if (!base) { return nil; }
-    base = [base imageWithTintColor:[UIColor whiteColor] renderingMode:UIImageRenderingModeAlwaysOriginal];
+    BOOL forward = [symbol containsString:@"forward"];
+    CGFloat S = pointSize;
 
-    CGSize size = base.size;
     UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat defaultFormat];
     format.opaque = NO;
-    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size format:format];
+    format.scale = [UIScreen mainScreen].scale;
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(S, S) format:format];
 
     NSString *text = [NSString stringWithFormat:@"%ld", (long)seconds];
-    UIFont *font = [UIFont systemFontOfSize:pointSize * 0.42 weight:UIFontWeightBold];
+    UIFont *font = [UIFont systemFontOfSize:S * 0.30 weight:UIFontWeightBold];
     NSMutableParagraphStyle *paragraph = [[NSMutableParagraphStyle alloc] init];
     paragraph.alignment = NSTextAlignmentCenter;
     NSDictionary *attributes = @{
@@ -637,15 +634,37 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
         NSForegroundColorAttributeName: [UIColor whiteColor],
         NSParagraphStyleAttributeName: paragraph
     };
-    CGRect textBounds = [text boundingRectWithSize:CGSizeMake(size.width, CGFLOAT_MAX)
-                                           options:NSStringDrawingUsesLineFragmentOrigin
-                                        attributes:attributes
-                                           context:nil];
-    CGFloat textY = (size.height - textBounds.size.height) / 2.0;
+    CGSize textSize = [text sizeWithAttributes:attributes];
 
     return [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
-        [base drawInRect:CGRectMake(0, 0, size.width, size.height)];
-        [text drawInRect:CGRectMake(0, textY, size.width, textBounds.size.height) withAttributes:attributes];
+        [[UIColor whiteColor] setStroke];
+        [[UIColor whiteColor] setFill];
+
+        // 胶囊：宽 94%、高 49%，两端全圆角
+        UIBezierPath *pill = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(S * 0.03, S * 0.255, S * 0.94, S * 0.49)
+                                                      cornerRadius:S * 0.245];
+        pill.lineWidth = S * 0.048;
+        [pill stroke];
+
+        // 三角：快退指左，快进指右
+        UIBezierPath *triangle = [UIBezierPath bezierPath];
+        if (forward) {
+            [triangle moveToPoint:CGPointMake(S * 0.84, S * 0.5)];
+            [triangle addLineToPoint:CGPointMake(S * 0.68, S * 0.385)];
+            [triangle addLineToPoint:CGPointMake(S * 0.68, S * 0.615)];
+        } else {
+            [triangle moveToPoint:CGPointMake(S * 0.16, S * 0.5)];
+            [triangle addLineToPoint:CGPointMake(S * 0.32, S * 0.385)];
+            [triangle addLineToPoint:CGPointMake(S * 0.32, S * 0.615)];
+        }
+        [triangle closePath];
+        [triangle fill];
+
+        // 数字贴在没有三角的那一侧，按字高（capHeight）做光学居中
+        CGFloat centerX = forward ? S * 0.365 : S * 0.635;
+        CGFloat baselineY = S * 0.5 + font.capHeight / 2.0;
+        [text drawAtPoint:CGPointMake(centerX - textSize.width / 2.0, baselineY - font.ascender)
+           withAttributes:attributes];
     }];
 }
 
