@@ -94,7 +94,7 @@ typedef NS_ENUM(NSInteger, VPSettingsSwitch) {
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     switch (section) {
         case 2:
-            return @"单击画面显示或隐藏控件，双击左右两侧后退/前进 10 秒，长按 2 倍速，上下滑动调亮度或音量，横向拖动找进度。每个手势都有对应的屏幕按钮。";
+            return @"单击画面显示或隐藏控件，双击左右两侧后退/前进 5 秒，长按 2 倍速，上下滑动调亮度或音量，横向拖动找进度。每个手势都有对应的屏幕按钮。";
         case 3:
             return @"视频保存在本机的「文件 › 我的 iPhone › 视频播放器 › Videos」里，卸载 App 会一起删掉。";
         case 4:
@@ -132,7 +132,7 @@ typedef NS_ENUM(NSInteger, VPSettingsSwitch) {
         cell.accessoryView = self.fitControl;
     } else if (indexPath.section == 2) {
         if (indexPath.row == 0) {
-            [self configureSwitchCell:cell title:@"双击左右跳 10 秒" tag:VPSettingsSwitchDoubleTap
+            [self configureSwitchCell:cell title:@"双击左右跳 5 秒" tag:VPSettingsSwitchDoubleTap
                               key:@"vp.doubleTapEnabled" defaultValue:YES];
         } else if (indexPath.row == 1) {
             [self configureSwitchCell:cell title:@"长按 2 倍速" tag:VPSettingsSwitchLongPress

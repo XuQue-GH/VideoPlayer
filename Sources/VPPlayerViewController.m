@@ -1,5 +1,8 @@
 #import "VPPlayerViewController.h"
 #import "VPLog.h"
+
+/// 双击与 ±按钮的步长。HIG 不限定具体秒数，按用户要求固定 5 秒。
+static const double kVPSeekStep = 5.0;
 #import "VPPlayerEngine.h"
 #import "VPPlayerPieces.h"
 #import "VPTheme.h"
@@ -354,9 +357,9 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     };
 
     // 播放控制
-    self.backButton = [self transportButton:@"gobackward.10"];
+    self.backButton = [self transportButton:@"gobackward"];
     [self.backButton addTarget:self action:@selector(back10Tapped) forControlEvents:UIControlEventTouchUpInside];
-    self.forwardButton = [self transportButton:@"goforward.10"];
+    self.forwardButton = [self transportButton:@"goforward"];
     [self.forwardButton addTarget:self action:@selector(forward10Tapped) forControlEvents:UIControlEventTouchUpInside];
 
     self.playButton = [UIButton buttonWithType:UIButtonTypeSystem];
@@ -635,7 +638,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
                                                                               NSForegroundColorAttributeName: tint,
                                                                               NSParagraphStyleAttributeName: paragraph}];
         config.attributedSubtitle = [[NSAttributedString alloc] initWithString:subtitle
-                                                                    attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:9 weight:UIFontWeightMedium],
+                                                                    attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:11 weight:UIFontWeightMedium],
                                                                                  NSForegroundColorAttributeName: (active ? tint : [VPTheme secondaryLabel]),
                                                                                  NSParagraphStyleAttributeName: paragraph}];
         config.image = nil;
@@ -644,7 +647,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
         config.image = [UIImage systemImageNamed:symbol];
         config.preferredSymbolConfigurationForImage = [UIImageSymbolConfiguration configurationWithPointSize:16 weight:UIFontWeightSemibold];
         config.attributedTitle = [[NSAttributedString alloc] initWithString:title
-                                                                 attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:9 weight:UIFontWeightMedium],
+                                                                 attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:11 weight:UIFontWeightMedium],
                                                                               NSForegroundColorAttributeName: (active ? tint : [VPTheme secondaryLabel]),
                                                                               NSParagraphStyleAttributeName: paragraph}];
     }
@@ -696,11 +699,11 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     NSNumber *doubleTapSetting = [[NSUserDefaults standardUserDefaults] objectForKey:@"vp.doubleTapEnabled"];
     if (doubleTapSetting && !doubleTapSetting.boolValue) { return; }
     CGPoint point = [gesture locationInView:self.gestureLayer];
-    double delta = point.x < CGRectGetMidX(self.gestureLayer.bounds) ? -10 : 10;
+    double delta = point.x < CGRectGetMidX(self.gestureLayer.bounds) ? -kVPSeekStep : kVPSeekStep;
     VPLogLine(@"PlayerUI", @"双击跳转 %.0f 秒", delta);
     [self.engine skip:delta];
-    [self flashIcon:(delta < 0 ? @"gobackward.10" : @"goforward.10")
-               text:(delta < 0 ? @"−10 秒" : @"+10 秒")];
+    [self flashIcon:(delta < 0 ? @"gobackward" : @"goforward")
+               text:(delta < 0 ? @"−5 秒" : @"+5 秒")];
     [self showControlsTemporarily];
 }
 
@@ -829,14 +832,14 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 }
 
 - (void)back10Tapped {
-    [self.engine skip:-10];
-    [self flashIcon:@"gobackward.10" text:@"−10 秒"];
+    [self.engine skip:-kVPSeekStep];
+    [self flashIcon:@"gobackward" text:@"−5 秒"];
     [self showControlsTemporarily];
 }
 
 - (void)forward10Tapped {
-    [self.engine skip:10];
-    [self flashIcon:@"goforward.10" text:@"+10 秒"];
+    [self.engine skip:kVPSeekStep];
+    [self flashIcon:@"goforward" text:@"+5 秒"];
     [self showControlsTemporarily];
 }
 
