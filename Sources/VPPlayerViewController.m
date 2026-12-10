@@ -357,10 +357,10 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     };
 
     // 播放控制
-    self.backButton = [self transportButton:@"gobackward"];
-    [self.backButton addTarget:self action:@selector(back10Tapped) forControlEvents:UIControlEventTouchUpInside];
-    self.forwardButton = [self transportButton:@"goforward"];
-    [self.forwardButton addTarget:self action:@selector(forward10Tapped) forControlEvents:UIControlEventTouchUpInside];
+    self.backButton = [self transportButton:@"gobackward" seconds:(NSInteger)kVPSeekStep];
+    [self.backButton addTarget:self action:@selector(back5Tapped) forControlEvents:UIControlEventTouchUpInside];
+    self.forwardButton = [self transportButton:@"goforward" seconds:(NSInteger)kVPSeekStep];
+    [self.forwardButton addTarget:self action:@selector(forward5Tapped) forControlEvents:UIControlEventTouchUpInside];
 
     self.playButton = [UIButton buttonWithType:UIButtonTypeSystem];
     self.playButton.translatesAutoresizingMaskIntoConstraints = NO;
@@ -602,17 +602,51 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     return button;
 }
 
-- (UIButton *)transportButton:(NSString *)symbol {
+- (UIButton *)transportButton:(NSString *)symbol seconds:(NSInteger)seconds {
     UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
     button.translatesAutoresizingMaskIntoConstraints = NO;
     button.tintColor = [UIColor whiteColor];
-    [button setPreferredSymbolConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:26 weight:UIFontWeightSemibold] forImageInState:UIControlStateNormal];
-    [button setImage:[UIImage systemImageNamed:symbol] forState:UIControlStateNormal];
+    [button setImage:[self seekIconNamed:symbol seconds:seconds pointSize:26] forState:UIControlStateNormal];
     [NSLayoutConstraint activateConstraints:@[
         [button.widthAnchor constraintEqualToConstant:50],
         [button.heightAnchor constraintEqualToConstant:50]
     ]];
     return button;
+}
+
+/// SF Symbols 只有 10/15/30… 这些带数字的快进退图标，没有 5 的版本。
+/// 所以拿纯箭头当底，自己把秒数画在圆圈中间，得到和系统同款的「箭头 + 5」。
+- (UIImage *)seekIconNamed:(NSString *)symbol seconds:(NSInteger)seconds pointSize:(CGFloat)pointSize {
+    UIImageSymbolConfiguration *configuration =
+        [UIImageSymbolConfiguration configurationWithPointSize:pointSize weight:UIFontWeightSemibold];
+    UIImage *base = [UIImage systemImageNamed:symbol withConfiguration:configuration];
+    if (!base) { return nil; }
+    base = [base imageWithTintColor:[UIColor whiteColor] renderingMode:UIImageRenderingModeAlwaysOriginal];
+
+    CGSize size = base.size;
+    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat defaultFormat];
+    format.opaque = NO;
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size format:format];
+
+    NSString *text = [NSString stringWithFormat:@"%ld", (long)seconds];
+    UIFont *font = [UIFont systemFontOfSize:pointSize * 0.42 weight:UIFontWeightBold];
+    NSMutableParagraphStyle *paragraph = [[NSMutableParagraphStyle alloc] init];
+    paragraph.alignment = NSTextAlignmentCenter;
+    NSDictionary *attributes = @{
+        NSFontAttributeName: font,
+        NSForegroundColorAttributeName: [UIColor whiteColor],
+        NSParagraphStyleAttributeName: paragraph
+    };
+    CGRect textBounds = [text boundingRectWithSize:CGSizeMake(size.width, CGFLOAT_MAX)
+                                           options:NSStringDrawingUsesLineFragmentOrigin
+                                        attributes:attributes
+                                           context:nil];
+    CGFloat textY = (size.height - textBounds.size.height) / 2.0;
+
+    return [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
+        [base drawInRect:CGRectMake(0, 0, size.width, size.height)];
+        [text drawInRect:CGRectMake(0, textY, size.width, textBounds.size.height) withAttributes:attributes];
+    }];
 }
 
 - (UIButton *)utilityButtonSymbol:(NSString * _Nullable)symbol title:(NSString *)title subtitle:(NSString *)subtitle {
@@ -831,13 +865,13 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     [self showControlsTemporarily];
 }
 
-- (void)back10Tapped {
+- (void)back5Tapped {
     [self.engine skip:-kVPSeekStep];
     [self flashIcon:@"gobackward" text:@"−5 秒"];
     [self showControlsTemporarily];
 }
 
-- (void)forward10Tapped {
+- (void)forward5Tapped {
     [self.engine skip:kVPSeekStep];
     [self flashIcon:@"goforward" text:@"+5 秒"];
     [self showControlsTemporarily];
