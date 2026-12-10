@@ -1203,13 +1203,15 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 }
 
 - (void)engineTimeChanged {
+    // 拖动进度时，两个时间标签和进度条都只认手指位置；
+    // 这里如果继续按播放时间刷新，就会和 handleScrubToRatio 抢着改，数字来回跳。
+    if (self.dragAxis == VPDragAxisHorizontal) { return; }
+
     double duration = self.engine.duration > 0 ? self.engine.duration : self.item.duration;
     double current = self.engine.currentTime;
     self.elapsedLabel.text = VPClock(current);
     self.remainingLabel.text = [@"-" stringByAppendingString:VPClock(MAX(0, duration - current))];
-    if (self.dragAxis != VPDragAxisHorizontal) {
-        self.scrubBar.progress = duration > 0 ? MIN(MAX(current / duration, 0), 1) : 0;
-    }
+    self.scrubBar.progress = duration > 0 ? MIN(MAX(current / duration, 0), 1) : 0;
     self.scrubBar.scrubEnabled = duration > 0;
 
     if (fabs(current - self.lastSavedTime) > 5.0) {
