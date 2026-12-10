@@ -1071,7 +1071,8 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 #pragma mark - 引擎装载
 
 - (VPPlayerEngine *)makeEngineForItem:(VPVideoItem *)item {
-    VPPlayerEngine *engine = [[VPPlayerEngine alloc] initWithURL:item.url];
+    VPPlayerEngine *engine = [VPPlayerEngine sharedEngine];
+    [engine loadURL:item.url];
     double savedSpeed = [[NSUserDefaults standardUserDefaults] doubleForKey:@"vp.speed"];
     if (savedSpeed >= 0.5 && savedSpeed <= 2.0) {
         engine.speed = (float)savedSpeed;

@@ -22,10 +22,18 @@
     __weak UIView *_drawableView;
 }
 
-- (instancetype)initWithURL:(NSURL *)url {
++ (instancetype)sharedEngine {
+    static VPPlayerEngine *engine = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        engine = [[VPPlayerEngine alloc] init];
+    });
+    return engine;
+}
+
+- (instancetype)init {
     self = [super init];
     if (self) {
-        _url = url;
         _status = VPPlayerStatusIdle;
         _speed = 1.0;
         _fitMode = VPFitModeAuto;
@@ -33,9 +41,35 @@
         _player = [[VLCMediaPlayer alloc] init];
         _player.delegate = self;
         _player.scaleFactor = 0;
-        _player.media = [self freshMedia];
     }
     return self;
+}
+
+- (instancetype)initWithURL:(NSURL *)url {
+    self = [self init];
+    if (self) { [self loadURL:url]; }
+    return self;
+}
+
+- (void)loadURL:(NSURL *)url {
+    VPLogLine(@"Player", @"装载 %@", url.lastPathComponent ?: @"?");
+    _stopping = YES;
+    [_timer invalidate];
+    _timer = nil;
+    [_player stop];
+    _player.drawable = nil;
+    _url = url;
+    _started = NO;
+    _reportedEnd = NO;
+    _lastPosition = 0;
+    _wasPlaying = NO;
+    _timeLockUntil = nil;
+    self.duration = 0;
+    self.currentTime = 0;
+    _player.media = [self freshMedia];
+    _player.rate = self.speed;
+    _stopping = NO;
+    self.status = VPPlayerStatusIdle;
 }
 
 - (void)dealloc {
