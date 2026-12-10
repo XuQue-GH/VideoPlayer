@@ -14,6 +14,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// completion 一定在主线程回调；取不到帧时 image 为 nil。
 - (void)requestPreviewAtTime:(double)seconds completion:(void (^)(UIImage * _Nullable image))completion;
+- (void)prefetchFramesForDuration:(double)duration;
 
 @end
 
@@ -27,6 +28,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) void (^onCommit)(double ratio);
 /// 预览小窗按视频比例显示：竖屏视频就是竖的
 @property (nonatomic) CGFloat videoAspectRatio;
+/// 首次拖动还没解出帧时显示的底图（库缩略图）
+@property (nonatomic, strong, nullable) UIImage *placeholderImage;
 
 /// 拖动中由外部塞进来，用于气泡显示
 - (void)updatePreviewImage:(nullable UIImage *)image timeText:(NSString *)timeText;

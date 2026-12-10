@@ -66,6 +66,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 @property (nonatomic) BOOL controlsVisible;
 @property (nonatomic) BOOL locked;
 @property (nonatomic) BOOL sidecarChecked;
+@property (nonatomic) BOOL didPrefetchFrames;
 @property (nonatomic) BOOL didRestoreProgress;
 @property (nonatomic) BOOL didStartPlayback;
 
@@ -116,6 +117,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     [self.engine attachView:self.surface];
     self.preview = [[VPPreviewGenerator alloc] initWithURL:self.item.url];
     self.scrubBar.videoAspectRatio = self.preview.aspectRatio;
+    [self loadPreviewPlaceholder];
     [self syncPreviewGeometry];
     VPLogSetContext([NSString stringWithFormat:@"播放 %@", self.item.name]);
     self.titleLabel.text = self.item.name;
@@ -1094,6 +1096,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 
     self.item = self.items[self.index];
     self.sidecarChecked = NO;
+    self.didPrefetchFrames = NO;
     self.didRestoreProgress = NO;
     self.didStartPlayback = YES;
     self.titleLabel.text = self.item.name;
@@ -1101,6 +1104,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     self.engine = [self makeEngineForItem:self.item];
     self.preview = [[VPPreviewGenerator alloc] initWithURL:self.item.url];
     self.scrubBar.videoAspectRatio = self.preview.aspectRatio;
+    [self loadPreviewPlaceholder];
     [self syncPreviewGeometry];
     self.endedOverlay.hidden = YES;
     self.failedOverlay.hidden = YES;
@@ -1113,6 +1117,8 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     [self.engine attachView:self.surface];
     self.preview = [[VPPreviewGenerator alloc] initWithURL:self.item.url];
     self.scrubBar.videoAspectRatio = self.preview.aspectRatio;
+    [self loadPreviewPlaceholder];
+    self.didPrefetchFrames = NO;
     self.titleLabel.text = self.item.name;
 
     double resume = 0;
@@ -1150,6 +1156,11 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     [self refreshPlayButton];
     [self refreshUtilityButtons];
 
+    if (status == VPPlayerStatusPlaying && !self.didPrefetchFrames) {
+        self.didPrefetchFrames = YES;
+        [self.preview prefetchFramesForDuration:self.engine.duration];
+    }
+
     if (status == VPPlayerStatusPlaying && !self.sidecarChecked) {
         self.sidecarChecked = YES;
         NSString *loaded = [self.engine loadSidecarSubtitle];
@@ -1169,6 +1180,14 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 
 /// 视频尺寸和时长可能要到真正解码后才知道（MKV 之类 AVFoundation 读不出来），
 /// 拿到后同步给预览：竖屏视频显示竖屏小窗，VLC 取帧也需要时长算位置。
+- (void)loadPreviewPlaceholder {
+    __weak typeof(self) weakSelf = self;
+    VPVideoItem *item = self.item;
+    [[VPLibrary shared] thumbnailForItem:item completion:^(UIImage *image) {
+        if (image && weakSelf.item == item) { weakSelf.scrubBar.placeholderImage = image; }
+    }];
+}
+
 - (void)syncPreviewGeometry {
     CGSize size = self.engine.videoSize;
     if (size.width > 1 && size.height > 1) {

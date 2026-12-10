@@ -20,6 +20,7 @@
 @property (nonatomic, strong) VLCMediaThumbnailer *activeThumbnailer;
 @property (nonatomic) double generationSeconds;
 @property (nonatomic) NSInteger generationKey;
+@property (nonatomic, strong) NSMutableArray<NSNumber *> *prefetchQueue;
 @end
 
 @implementation VPPreviewGenerator
@@ -63,9 +64,50 @@
     UIImage *cached = self.cache[@(key)];
     if (cached) { completion(cached); return; }
 
+    // 还没有这一帧时，先把附近已经解出来的帧显示出来，别让小窗空着等
+    UIImage *nearby = [self nearestCachedImageForSeconds:seconds tolerance:2.5];
+    if (nearby) { completion(nearby); }
+
     self.pendingSeconds = seconds;
     self.pendingCompletion = completion;
     if (!self.generating) { [self startNextGeneration]; }
+}
+
+- (UIImage *)nearestCachedImageForSeconds:(double)seconds tolerance:(double)tolerance {
+    UIImage *best = nil;
+    double bestGap = tolerance + 0.001;
+    for (NSNumber *key in self.cache) {
+        double t = key.doubleValue / 2.0;
+        double gap = fabs(t - seconds);
+        if (gap < bestGap) { bestGap = gap; best = self.cache[key]; }
+    }
+    return best;
+}
+
+/// MKV 这类只能靠 VLC 取帧的文件，进播放页后先在后台把整条进度铺一遍（2 秒一帧，最多 24 帧），
+/// 拖动时优先命中附近已解好的帧，体感就不再是一格一格等。
+- (void)prefetchFramesForDuration:(double)duration {
+    if (!self.usesVLC || duration <= 0.5) { return; }
+    double step = duration > 48 ? duration / 24.0 : 2.0;
+    NSMutableArray<NSNumber *> *targets = [NSMutableArray array];
+    for (double t = 0.5; t < duration - 0.5; t += step) {
+        [targets addObject:@(t)];
+    }
+    self.prefetchQueue = targets;
+    [self pumpPrefetch];
+}
+
+- (void)pumpPrefetch {
+    if (self.generating || self.pendingCompletion || self.prefetchQueue.count == 0) { return; }
+    NSNumber *target = self.prefetchQueue.firstObject;
+    NSInteger key = (NSInteger)llround(target.doubleValue * 2.0);
+    if (self.cache[@(key)]) {
+        [self.prefetchQueue removeObjectAtIndex:0];
+        [self pumpPrefetch];
+        return;
+    }
+    VPLogLine(@"Preview", @"后台铺帧 %.1fs", target.doubleValue);
+    [self startVLCGenerationForSeconds:target.doubleValue];
 }
 
 - (void)startNextGeneration {
@@ -155,7 +197,7 @@
     double seconds = self.generationSeconds;
     NSInteger key = self.generationKey;
     if (image) {
-        if (self.cache.count > 80) { [self.cache removeAllObjects]; }
+        if (self.cache.count > 160) { [self.cache removeAllObjects]; }
         self.cache[@(key)] = image;
         if (!self.loggedFirstSuccess) {
             self.loggedFirstSuccess = YES;
@@ -163,10 +205,20 @@
         }
     }
 
+    if (!self.pendingCompletion) {
+        if (self.prefetchQueue.count > 0 &&
+            fabs(self.prefetchQueue.firstObject.doubleValue - seconds) < 0.01) {
+            [self.prefetchQueue removeObjectAtIndex:0];
+        }
+        [self pumpPrefetch];
+        return;
+    }
+
     void (^completion)(UIImage *) = self.pendingCompletion;
     if (fabs(self.pendingSeconds - seconds) <= 0.35) {
         self.pendingCompletion = nil;
         if (completion) { completion(image); }
+        [self pumpPrefetch];
     } else {
         [self startNextGeneration];
     }
@@ -347,8 +399,18 @@
 }
 
 - (void)updatePreviewImage:(UIImage *)image timeText:(NSString *)timeText {
-    self.bubbleImage.image = image;
-    self.bubblePlaceholder.hidden = (image != nil);
+    if (image) {
+        self.bubbleImage.image = image;
+        self.bubbleImage.alpha = 1.0;
+        self.bubblePlaceholder.hidden = YES;
+    } else if (self.placeholderImage) {
+        self.bubbleImage.image = self.placeholderImage;
+        self.bubbleImage.alpha = 0.5;
+        self.bubblePlaceholder.hidden = YES;
+    } else {
+        self.bubbleImage.image = nil;
+        self.bubblePlaceholder.hidden = NO;
+    }
     self.bubbleLabel.text = [NSString stringWithFormat:@"  %@", timeText];
 }
 
