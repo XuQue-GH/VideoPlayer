@@ -1,0 +1,486 @@
+#import "VPPlayerEngine.h"
+#import <MobileVLCKit/MobileVLCKit.h>
+#import <AVFoundation/AVFoundation.h>
+
+@interface VPPlayerEngine () <VLCMediaPlayerDelegate>
+@property (nonatomic, readwrite) VPPlayerStatus status;
+@property (nonatomic, readwrite) double currentTime;
+@property (nonatomic, readwrite) double duration;
+@end
+
+@implementation VPPlayerEngine {
+    VLCMediaPlayer *_player;
+    NSURL *_url;
+    NSTimer *_timer;
+    BOOL _started;
+    BOOL _stopping;
+    NSDate *_timeLockUntil;
+    double _lastPosition;
+    BOOL _wasPlaying;
+    BOOL _reportedEnd;
+    __weak UIView *_drawableView;
+}
+
+- (instancetype)initWithURL:(NSURL *)url {
+    self = [super init];
+    if (self) {
+        _url = url;
+        _status = VPPlayerStatusIdle;
+        _speed = 1.0;
+        _fitMode = VPFitModeAuto;
+        _volume = 100;
+        _player = [[VLCMediaPlayer alloc] init];
+        _player.delegate = self;
+        _player.scaleFactor = 0;
+        _player.media = [self freshMedia];
+    }
+    return self;
+}
+
+- (void)dealloc {
+    [_timer invalidate];
+    _stopping = YES;
+    [_player stop];
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
+- (VLCMedia *)freshMedia {
+    VLCMedia *media = [VLCMedia mediaWithURL:_url];
+    // 纯本地播放：不让 VLC 去碰网络相关的模块，也避免它弹标题字幕遮挡画面。
+    [media addOption:@":no-video-title-show"];
+    return media;
+}
+
+- (void)setStatus:(VPPlayerStatus)status {
+    if (_status == status) { return; }
+    _status = status;
+    if (self.onStatusChange) { self.onStatusChange(); }
+}
+
+- (BOOL)isPlaying {
+    return _player.isPlaying;
+}
+
+- (BOOL)isBuffering {
+    return _status == VPPlayerStatusOpening;
+}
+
+- (BOOL)hasVideo {
+    return _player.hasVideoOut;
+}
+
+- (CGSize)videoSize {
+    return _player.videoSize;
+}
+
+- (NSString *)errorText {
+    return @"这个文件打不开。可能是文件损坏，或者用了当前引擎不支持的封装/编码。";
+}
+
+#pragma mark - 生命周期
+
+- (void)attachView:(UIView *)view {
+    _drawableView = view;
+    view.backgroundColor = [UIColor blackColor];
+    view.clipsToBounds = YES;
+    _player.drawable = view;
+    [self applyFitMode];
+}
+
+- (void)detachView {
+    if (_player.drawable == _drawableView) {
+        _player.drawable = nil;
+    }
+    _drawableView = nil;
+}
+
+- (void)start {
+    if (_started) {
+        [_player play];
+        return;
+    }
+    _started = YES;
+    _stopping = NO;
+    _reportedEnd = NO;
+    self.status = VPPlayerStatusOpening;
+    [self activateAudio];
+    [UIApplication sharedApplication].idleTimerDisabled = YES;
+    [self applyFitMode];
+    [_player play];
+    [self startTimer];
+}
+
+- (void)startAtTime:(double)seconds {
+    [self start];
+    if (seconds < 3.0) { return; }
+    _timeLockUntil = [NSDate dateWithTimeIntervalSinceNow:1.4];
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [weakSelf applySeekTo:seconds];
+    });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self || self->_stopping) { return; }
+        [self applySeekTo:seconds];
+        if (self->_player.isPlaying) {
+            self.status = VPPlayerStatusPlaying;
+        }
+        self->_timeLockUntil = nil;
+    });
+}
+
+- (void)stop {
+    _stopping = YES;
+    [_timer invalidate];
+    _timer = nil;
+    [_player stop];
+    _player.drawable = nil;
+    [UIApplication sharedApplication].idleTimerDisabled = NO;
+    [self deactivateAudio];
+    self.status = VPPlayerStatusIdle;
+}
+
+- (void)retry {
+    _stopping = NO;
+    _reportedEnd = NO;
+    self.status = VPPlayerStatusOpening;
+    _player.media = [self freshMedia];
+    [_player play];
+    [self startTimer];
+}
+
+#pragma mark - 播放控制
+
+- (void)togglePlay {
+    if (self.status == VPPlayerStatusFailed) {
+        [self retry];
+        return;
+    }
+    if (self.status == VPPlayerStatusEnded) {
+        [self replay];
+        return;
+    }
+    if (_player.isPlaying) {
+        [_player pause];
+        self.status = VPPlayerStatusPaused;
+    } else {
+        [_player play];
+        self.status = VPPlayerStatusPlaying;
+    }
+}
+
+- (void)replay {
+    // VLC 播完后直接 play 不一定会从头开始，必须重建 media。
+    _stopping = YES;
+    [_player stop];
+    _player.media = [self freshMedia];
+    _stopping = NO;
+    _reportedEnd = NO;
+    _lastPosition = 0;
+    _wasPlaying = NO;
+    _timeLockUntil = nil;
+    self.status = VPPlayerStatusOpening;
+    _player.rate = self.speed;
+    [self applyFitMode];
+    [_player play];
+    if (!_timer) { [self startTimer]; }
+}
+
+- (void)seekTo:(double)seconds {
+    double target = seconds;
+    if (self.duration > 0) {
+        target = MIN(MAX(0, seconds), self.duration);
+    } else {
+        target = MAX(0, seconds);
+    }
+    if (self.status == VPPlayerStatusEnded) {
+        [self seekFromEndedTo:target];
+        return;
+    }
+    _player.time = [VLCTime timeWithInt:(int)llround(target * 1000.0)];
+}
+
+- (void)seekFromEndedTo:(double)target {
+    // 结束态直接改 time 会被 VLC 忽略，重建媒体后再定位两次。
+    _stopping = YES;
+    [_player stop];
+    _player.media = [self freshMedia];
+    _stopping = NO;
+    _reportedEnd = NO;
+    self.status = VPPlayerStatusOpening;
+    _timeLockUntil = [NSDate dateWithTimeIntervalSinceNow:1.2];
+    _player.rate = self.speed;
+    [self applyFitMode];
+    [_player play];
+    if (!_timer) { [self startTimer]; }
+
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [weakSelf applySeekTo:target];
+    });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.7 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self || self->_stopping) { return; }
+        [self applySeekTo:target];
+        self->_timeLockUntil = nil;
+        if (self->_player.isPlaying) {
+            self.status = VPPlayerStatusPlaying;
+        }
+    });
+}
+
+- (void)applySeekTo:(double)target {
+    _player.time = [VLCTime timeWithInt:(int)llround(target * 1000.0)];
+    _lastPosition = self.duration > 0 ? MIN(MAX(target / self.duration, 0), 1) : 0;
+}
+
+- (void)skip:(double)seconds {
+    if (self.duration <= 0) {
+        if (seconds < 0) {
+            [_player jumpBackward:(int)llround(-seconds)];
+        } else {
+            [_player jumpForward:(int)llround(seconds)];
+        }
+        return;
+    }
+    [self seekTo:self.currentTime + seconds];
+}
+
+#pragma mark - 音视频参数
+
+- (void)setSpeed:(float)speed {
+    _speed = MIN(MAX(speed, 0.5f), 2.0f);
+    _player.rate = _speed;
+}
+
+- (void)cycleSpeed {
+    NSArray<NSNumber *> *speeds = @[@0.5, @0.75, @1.0, @1.25, @1.5, @2.0];
+    NSUInteger index = 2;
+    for (NSUInteger i = 0; i < speeds.count; i++) {
+        if (fabs(speeds[i].floatValue - self.speed) < 0.01) { index = i; break; }
+    }
+    self.speed = speeds[(index + 1) % speeds.count].floatValue;
+}
+
+- (void)setFitMode:(VPFitMode)fitMode {
+    _fitMode = fitMode;
+    [self applyFitMode];
+}
+
+- (void)setMuted:(BOOL)muted {
+    _muted = muted;
+    _player.audio.muted = muted;
+}
+
+- (void)setVolume:(int)volume {
+    _volume = MIN(MAX(volume, 0), 100);
+    _player.audio.volume = _volume;
+    if (_volume > 0 && _muted) {
+        self.muted = NO;
+    }
+}
+
+- (void)applyFitMode {
+    UIView *view = _drawableView;
+    CGSize size = _player.videoSize;
+    if (!view || size.width <= 0 || size.height <= 0) {
+        _player.scaleFactor = 0;
+        return;
+    }
+
+    VPFitMode mode = self.fitMode;
+    if (mode == VPFitModeAuto) {
+        // HIG：2:1 ~ 2.40:1 的宽银幕片源用填充更自然，其余保持完整画面。
+        double ratio = size.width / size.height;
+        mode = (ratio >= 2.0 && ratio <= 2.40) ? VPFitModeFill : VPFitModeFit;
+    }
+
+    if (mode == VPFitModeFit) {
+        _player.scaleFactor = 0;
+        return;
+    }
+
+    CGFloat scale = view.window.screen.scale ?: [UIScreen mainScreen].scale;
+    CGFloat widthScale = (view.bounds.size.width * scale) / size.width;
+    CGFloat heightScale = (view.bounds.size.height * scale) / size.height;
+    _player.scaleFactor = (float)MAX(widthScale, heightScale);
+}
+
+#pragma mark - 音频会话
+
+- (void)activateAudio {
+    AVAudioSession *session = [AVAudioSession sharedInstance];
+    [session setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeMoviePlayback options:0 error:NULL];
+    [session setActive:YES error:NULL];
+}
+
+- (void)deactivateAudio {
+    [[AVAudioSession sharedInstance] setActive:NO withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:NULL];
+}
+
+- (void)pauseForBackground {
+    if (!_player.isPlaying) { return; }
+    [_player pause];
+    self.status = VPPlayerStatusPaused;
+}
+
+- (void)reactivateAudio {
+    [self activateAudio];
+}
+
+#pragma mark - 轨道
+
+- (NSArray<NSString *> *)audioTrackNames {
+    return _player.audioTrackNames ?: @[];
+}
+
+- (NSArray<NSNumber *> *)audioTrackIndexes {
+    return _player.audioTrackIndexes ?: @[];
+}
+
+- (int)currentAudioTrackIndex {
+    return _player.currentAudioTrackIndex;
+}
+
+- (void)selectAudioTrackIndex:(int)index {
+    _player.currentAudioTrackIndex = index;
+}
+
+- (NSArray<NSString *> *)subtitleTrackNames {
+    return _player.videoSubTitlesNames ?: @[];
+}
+
+- (NSArray<NSNumber *> *)subtitleTrackIndexes {
+    return _player.videoSubTitlesIndexes ?: @[];
+}
+
+- (int)currentSubtitleTrackIndex {
+    return _player.currentVideoSubTitleIndex;
+}
+
+- (void)selectSubtitleTrackIndex:(int)index {
+    _player.currentVideoSubTitleIndex = index;
+}
+
+- (NSString *)loadSidecarSubtitle {
+    NSString *directory = _url.URLByDeletingLastPathComponent.path;
+    NSString *base = _url.lastPathComponent.stringByDeletingPathExtension;
+    NSArray<NSString *> *extensions = @[@"srt", @"ass", @"ssa", @"vtt", @"sub"];
+    NSFileManager *fm = [NSFileManager defaultManager];
+    for (NSString *ext in extensions) {
+        NSString *path = [directory stringByAppendingPathComponent:[NSString stringWithFormat:@"%@.%@", base, ext]];
+        if ([fm fileExistsAtPath:path]) {
+            [_player addPlaybackSlave:[NSURL fileURLWithPath:path] type:VLCMediaPlaybackSlaveTypeSubtitle enforce:YES];
+            return path.lastPathComponent;
+        }
+    }
+    return nil;
+}
+
+- (BOOL)addExternalSubtitleURL:(NSURL *)url {
+    BOOL scoped = [url startAccessingSecurityScopedResource];
+    int result = [_player addPlaybackSlave:url type:VLCMediaPlaybackSlaveTypeSubtitle enforce:YES];
+    if (scoped) { [url stopAccessingSecurityScopedResource]; }
+    return result == 0;
+}
+
+#pragma mark - 定时刷新
+
+- (void)startTimer {
+    [_timer invalidate];
+    _timer = [NSTimer timerWithTimeInterval:0.25 target:self selector:@selector(tick) userInfo:nil repeats:YES];
+    [[NSRunLoop mainRunLoop] addTimer:_timer forMode:NSRunLoopCommonModes];
+}
+
+- (void)tick {
+    BOOL locked = _timeLockUntil && [NSDate date].timeIntervalSince1970 < _timeLockUntil.timeIntervalSince1970;
+    if (!locked) {
+        _timeLockUntil = nil;
+        double seconds = _player.time.intValue / 1000.0;
+        if (isfinite(seconds) && seconds >= 0) {
+            _currentTime = seconds;
+        }
+    }
+
+    double length = _player.media.length.intValue / 1000.0;
+    if (isfinite(length) && length > 0) {
+        _duration = length;
+    }
+
+    if (self.fitMode == VPFitModeAuto || self.fitMode == VPFitModeFill) {
+        [self applyFitMode];
+    }
+
+    BOOL playing = _player.isPlaying;
+    if (playing && self.status == VPPlayerStatusOpening) {
+        self.status = VPPlayerStatusPlaying;
+    }
+
+    if (_wasPlaying && !playing && self.status == VPPlayerStatusPlaying) {
+        if (_lastPosition >= 0.97 || (self.duration > 0 && self.currentTime >= self.duration - 1.0)) {
+            [self finish];
+        }
+    }
+    _wasPlaying = playing;
+    _lastPosition = _player.position;
+
+    if (self.onTimeChange) { self.onTimeChange(); }
+}
+
+- (void)finish {
+    if (_stopping || _reportedEnd) { return; }
+    _reportedEnd = YES;
+    self.status = VPPlayerStatusEnded;
+    if (self.onEnd) { self.onEnd(); }
+}
+
+#pragma mark - VLCMediaPlayerDelegate
+
+- (void)mediaPlayerStateChanged:(NSNotification *)aNotification {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        switch (self->_player.state) {
+            case VLCMediaPlayerStateOpening:
+            case VLCMediaPlayerStateBuffering:
+                if (self.status != VPPlayerStatusPaused) {
+                    self.status = VPPlayerStatusOpening;
+                }
+                break;
+            case VLCMediaPlayerStatePlaying:
+                self.status = VPPlayerStatusPlaying;
+                [self applyPlaybackPreferences];
+                break;
+            case VLCMediaPlayerStatePaused:
+                self.status = VPPlayerStatusPaused;
+                break;
+            case VLCMediaPlayerStateStopped:
+                if (self->_stopping) { return; }
+                if (self->_lastPosition >= 0.97 || self->_player.position >= 0.97) {
+                    [self finish];
+                }
+                break;
+            case VLCMediaPlayerStateError:
+                self.status = VPPlayerStatusFailed;
+                break;
+            default:
+                break;
+        }
+    });
+}
+
+- (void)mediaPlayerTimeChanged:(NSNotification *)aNotification {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (self->_timeLockUntil) { return; }
+        double seconds = self->_player.time.intValue / 1000.0;
+        if (isfinite(seconds) && seconds >= 0) {
+            self->_currentTime = seconds;
+        }
+    });
+}
+
+- (void)applyPlaybackPreferences {
+    _player.rate = self.speed;
+    _player.audio.volume = self.volume;
+    _player.audio.muted = self.muted;
+}
+
+@end

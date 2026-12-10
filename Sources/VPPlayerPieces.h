@@ -1,0 +1,40 @@
+#import <UIKit/UIKit.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+/// 拖动进度条时的小窗预览：按目标时间取一帧，带缓存，避免拖动时抖动。
+@interface VPPreviewGenerator : NSObject
+
+- (instancetype)initWithURL:(NSURL *)url;
+
+/// completion 一定在主线程回调；取不到帧时 image 为 nil。
+- (void)requestPreviewAtTime:(double)seconds completion:(void (^)(UIImage * _Nullable image))completion;
+
+@end
+
+
+/// 自定义进度条：轨道 4pt，滑块 14pt（拖动时 18pt），整体点击高度 44pt。
+@interface VPScrubBar : UIControl
+
+@property (nonatomic) double progress;          // 0 ~ 1
+@property (nonatomic) BOOL scrubEnabled;
+@property (nonatomic, copy, nullable) void (^onScrub)(double ratio, BOOL began);
+@property (nonatomic, copy, nullable) void (^onCommit)(double ratio);
+
+/// 拖动中由外部塞进来，用于气泡显示
+- (void)updatePreviewImage:(nullable UIImage *)image timeText:(NSString *)timeText;
+
+@end
+
+
+/// 手势操作时中间弹出的轻提示。
+@interface VPHUDView : UIView
+
+@property (nonatomic, strong) UIImageView *iconView;
+@property (nonatomic, strong) UILabel *textLabel;
+
+- (void)showIcon:(NSString *)symbol text:(NSString *)text;
+
+@end
+
+NS_ASSUME_NONNULL_END

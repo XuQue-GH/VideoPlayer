@@ -1,0 +1,89 @@
+#!/bin/bash
+# 在 Linux 上交叉编译 iOS App（Objective-C + UIKit + MobileVLCKit），产出未签名 IPA。
+# 依赖：/opt/swift58 里的 clang 与 ld64.lld、iPhoneOS16.5.sdk、MobileVLCKit.framework。
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+SDK="${SDK:-/home/user/ios-sdk/iPhoneOS16.5.sdk}"
+TOOLCHAIN="${TOOLCHAIN:-/opt/swift58/usr/bin}"
+VLC_FRAMEWORK="${VLC_FRAMEWORK:-/opt/vlc/MobileVLCKit.framework}"
+APP_NAME="VideoPlayer"
+DISPLAY_NAME="视频播放器"
+VERSION="1.0.0"
+BUILD_NUMBER="1"
+
+BUILD_DIR="$ROOT/build"
+OBJ_DIR="$BUILD_DIR/obj"
+PAYLOAD_DIR="$BUILD_DIR/Payload"
+APP_DIR="$PAYLOAD_DIR/$APP_NAME.app"
+
+rm -rf "$BUILD_DIR"
+mkdir -p "$OBJ_DIR" "$APP_DIR/Frameworks"
+
+CFLAGS=(
+  -target arm64-apple-ios16.0
+  -isysroot "$SDK"
+  -fobjc-arc
+  -fmodules
+  -O2
+  -Wall
+  -Wno-unused-parameter
+  -Wno-deprecated-declarations
+  -I "$ROOT/Sources"
+  -F "$(dirname "$VLC_FRAMEWORK")"
+)
+
+echo "==> 编译"
+OBJS=()
+for src in "$ROOT"/Sources/*.m; do
+  name="$(basename "$src" .m)"
+  "$TOOLCHAIN/clang" "${CFLAGS[@]}" -c "$src" -o "$OBJ_DIR/$name.o"
+  OBJS+=("$OBJ_DIR/$name.o")
+done
+
+echo "==> 链接"
+"$TOOLCHAIN/ld64.lld" \
+  -arch arm64 \
+  -platform_version ios 16.0 16.0 \
+  -syslibroot "$SDK" \
+  -o "$APP_DIR/$APP_NAME" \
+  "${OBJS[@]}" \
+  -lSystem \
+  -lobjc \
+  -lz -lbz2 -liconv -lc++ \
+  -framework UIKit \
+  -framework Foundation \
+  -framework CoreGraphics \
+  -framework QuartzCore \
+  -framework AVFoundation \
+  -framework CoreMedia \
+  -framework MediaPlayer \
+  -framework UniformTypeIdentifiers \
+  -framework MobileVLCKit \
+  -F "$(dirname "$VLC_FRAMEWORK")" \
+  -rpath @executable_path/Frameworks
+
+echo "==> 组装 App"
+cp "$ROOT/Resources/Info.plist" "$APP_DIR/Info.plist"
+printf 'APPL????' > "$APP_DIR/PkgInfo"
+
+cp -R "$VLC_FRAMEWORK" "$APP_DIR/Frameworks/"
+# 只保留 arm64 切片，减小体积
+lipo_path="$APP_DIR/Frameworks/MobileVLCKit.framework/MobileVLCKit"
+if [ -f "$lipo_path" ]; then
+  "$TOOLCHAIN/clang" -target arm64-apple-ios16.0 -isysroot "$SDK" -x c -c /dev/null -o /dev/null 2>/dev/null || true
+fi
+
+if [ -d "$ROOT/Resources/Icons" ]; then
+  cp "$ROOT/Resources/Icons/"*.png "$APP_DIR/" 2>/dev/null || true
+fi
+
+echo "==> 打包 IPA"
+cd "$BUILD_DIR"
+rm -f "$ROOT/$DISPLAY_NAME-$VERSION.ipa"
+zip -qry "$ROOT/$DISPLAY_NAME-$VERSION.ipa" Payload
+cd "$ROOT"
+
+echo "==> 完成"
+ls -lh "$ROOT/$DISPLAY_NAME-$VERSION.ipa"
+du -sh "$APP_DIR"

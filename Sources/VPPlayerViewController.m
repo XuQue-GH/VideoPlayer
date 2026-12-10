@@ -1,0 +1,1358 @@
+#import "VPPlayerViewController.h"
+#import "VPPlayerEngine.h"
+#import "VPPlayerPieces.h"
+#import "VPTheme.h"
+#import <AVFoundation/AVFoundation.h>
+#import <MediaPlayer/MediaPlayer.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+
+typedef NS_ENUM(NSInteger, VPLoopMode) {
+    VPLoopModeOff = 0,
+    VPLoopModeAll,
+    VPLoopModeOne
+};
+
+typedef NS_ENUM(NSInteger, VPDragAxis) {
+    VPDragAxisNone = 0,
+    VPDragAxisHorizontal,
+    VPDragAxisVertical
+};
+
+@interface VPPlayerViewController () <UIGestureRecognizerDelegate, UIDocumentPickerDelegate>
+
+@property (nonatomic, strong) NSArray<VPVideoItem *> *items;
+@property (nonatomic) NSInteger index;
+@property (nonatomic, strong) VPVideoItem *item;
+
+@property (nonatomic, strong) VPPlayerEngine *engine;
+@property (nonatomic, strong) VPPreviewGenerator *preview;
+@property (nonatomic, strong) UIView *surface;
+@property (nonatomic, strong) UIView *gestureLayer;
+
+@property (nonatomic, strong) UIView *topScrimView;
+@property (nonatomic, strong) UIView *bottomScrimView;
+@property (nonatomic, strong) UIView *chrome;
+@property (nonatomic, strong) UIView *topBar;
+@property (nonatomic, strong) UILabel *titleLabel;
+@property (nonatomic, strong) UIView *bottomBar;
+
+@property (nonatomic, strong) UILabel *elapsedLabel;
+@property (nonatomic, strong) UILabel *remainingLabel;
+@property (nonatomic, strong) VPScrubBar *scrubBar;
+@property (nonatomic, strong) UIButton *playButton;
+@property (nonatomic, strong) UIButton *backButton;
+@property (nonatomic, strong) UIButton *forwardButton;
+@property (nonatomic, strong) UIButton *speedButton;
+@property (nonatomic, strong) UIButton *fitButton;
+@property (nonatomic, strong) UIButton *loopButton;
+@property (nonatomic, strong) UIButton *subtitleButton;
+@property (nonatomic, strong) UIButton *listButton;
+@property (nonatomic, strong) UIButton *lockButton;
+@property (nonatomic, strong) UIButton *unlockButton;
+
+@property (nonatomic, strong) VPHUDView *hud;
+@property (nonatomic, strong) UIActivityIndicatorView *spinner;
+@property (nonatomic, strong) UIView *endedOverlay;
+@property (nonatomic, strong) UIView *failedOverlay;
+
+@property (nonatomic, strong) NSTimer *hideTimer;
+@property (nonatomic, strong) NSTimer *hudTimer;
+@property (nonatomic, strong) NSTimer *loadingTimer;
+
+@property (nonatomic) BOOL controlsVisible;
+@property (nonatomic) BOOL locked;
+@property (nonatomic) BOOL sidecarChecked;
+@property (nonatomic) BOOL didRestoreProgress;
+@property (nonatomic) BOOL didStartPlayback;
+
+// 拖动状态
+@property (nonatomic) VPDragAxis dragAxis;
+@property (nonatomic) CGPoint dragStartPoint;
+@property (nonatomic) double dragStartTime;
+@property (nonatomic) double dragTargetTime;
+@property (nonatomic) double dragStartVolume;
+@property (nonatomic) CGFloat dragStartBrightness;
+@property (nonatomic) BOOL dragOnLeft;
+
+@property (nonatomic) VPLoopMode loopMode;
+@property (nonatomic) double lastSavedTime;
+
+@end
+
+@implementation VPPlayerViewController
+
+#pragma mark - 初始化
+
+- (instancetype)initWithItem:(VPVideoItem *)item playlist:(NSArray<VPVideoItem *> *)playlist {
+    self = [super initWithNibName:nil bundle:nil];
+    if (self) {
+        _items = playlist.count > 0 ? playlist : @[item];
+        _index = [_items indexOfObject:item];
+        if (_index == NSNotFound) { _index = 0; }
+        _item = _items[_index];
+        _controlsVisible = YES;
+        _loopMode = (VPLoopMode)[[NSUserDefaults standardUserDefaults] integerForKey:@"vp.loopMode"];
+    }
+    return self;
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = [UIColor blackColor];
+    self.view.tintColor = [UIColor whiteColor];
+
+    [self buildSurface];
+    [self buildChrome];
+    [self buildHUD];
+    [self buildOverlays];
+    [self addGestures];
+    [self registerNotifications];
+
+    self.engine = [self makeEngineForItem:self.item];
+    [self.engine attachView:self.surface];
+    self.preview = [[VPPreviewGenerator alloc] initWithURL:self.item.url];
+    self.titleLabel.text = self.item.name;
+    [self refreshAllControls];
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [self.navigationController setNavigationBarHidden:YES animated:NO];
+}
+
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    if (!self.didStartPlayback) {
+        self.didStartPlayback = YES;
+        [self startEngineRestoringProgress];
+        [self scheduleHide];
+    }
+    [self setNeedsStatusBarAppearanceUpdate];
+}
+
+- (void)viewWillDisappear:(BOOL)animated {
+    [super viewWillDisappear:animated];
+    // 弹字幕选择器、文件选择器也会走这里，不能顺手把播放停掉。
+    if (self.isBeingDismissed || self.navigationController.isBeingDismissed) {
+        [self saveProgress];
+        [self.engine stop];
+        [UIApplication sharedApplication].idleTimerDisabled = NO;
+    }
+}
+
+- (void)dealloc {
+    [self.hideTimer invalidate];
+    [self.hudTimer invalidate];
+    [self.loadingTimer invalidate];
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
+- (UIStatusBarStyle)preferredStatusBarStyle {
+    return UIStatusBarStyleLightContent;
+}
+
+- (BOOL)prefersStatusBarHidden {
+    // iOS 16 上状态栏一旦隐藏就再也回不来，播放器统一保持常显。
+    return NO;
+}
+
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations {
+    return UIInterfaceOrientationMaskAllButUpsideDown;
+}
+
+- (BOOL)prefersHomeIndicatorAutoHidden {
+    return NO;
+}
+
+#pragma mark - 构建界面
+
+- (void)buildSurface {
+    self.surface = [[UIView alloc] init];
+    self.surface.translatesAutoresizingMaskIntoConstraints = NO;
+    self.surface.backgroundColor = [UIColor blackColor];
+    self.surface.clipsToBounds = YES;
+    [self.view addSubview:self.surface];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.surface.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [self.surface.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [self.surface.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+        [self.surface.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor]
+    ]];
+
+    self.gestureLayer = [[UIView alloc] init];
+    self.gestureLayer.translatesAutoresizingMaskIntoConstraints = NO;
+    self.gestureLayer.backgroundColor = [UIColor clearColor];
+    [self.view addSubview:self.gestureLayer];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.gestureLayer.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [self.gestureLayer.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [self.gestureLayer.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+        [self.gestureLayer.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor]
+    ]];
+
+    self.topScrimView = [[UIView alloc] init];
+    self.topScrimView.translatesAutoresizingMaskIntoConstraints = NO;
+    self.topScrimView.userInteractionEnabled = NO;
+    [self.view addSubview:self.topScrimView];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.topScrimView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [self.topScrimView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [self.topScrimView.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+        [self.topScrimView.heightAnchor constraintEqualToConstant:150]
+    ]];
+
+    self.bottomScrimView = [[UIView alloc] init];
+    self.bottomScrimView.translatesAutoresizingMaskIntoConstraints = NO;
+    self.bottomScrimView.userInteractionEnabled = NO;
+    [self.view addSubview:self.bottomScrimView];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.bottomScrimView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [self.bottomScrimView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [self.bottomScrimView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+        [self.bottomScrimView.heightAnchor constraintEqualToConstant:300]
+    ]];
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    [self applyScrims];
+    [self.engine applyFitMode];
+}
+
+- (void)applyScrims {
+    [self.topScrimView.layer.sublayers makeObjectsPerformSelector:@selector(removeFromSuperlayer)];
+    CAGradientLayer *top = [VPTheme topScrim];
+    top.frame = self.topScrimView.bounds;
+    [self.topScrimView.layer addSublayer:top];
+
+    [self.bottomScrimView.layer.sublayers makeObjectsPerformSelector:@selector(removeFromSuperlayer)];
+    CAGradientLayer *bottom = [VPTheme bottomScrim];
+    bottom.frame = self.bottomScrimView.bounds;
+    [self.bottomScrimView.layer addSublayer:bottom];
+}
+
+- (void)buildChrome {
+    self.chrome = [[UIView alloc] init];
+    self.chrome.translatesAutoresizingMaskIntoConstraints = NO;
+    self.chrome.backgroundColor = [UIColor clearColor];
+    [self.view addSubview:self.chrome];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.chrome.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [self.chrome.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [self.chrome.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+        [self.chrome.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor]
+    ]];
+
+    [self buildTopBar];
+    [self buildBottomBar];
+}
+
+- (void)buildTopBar {
+    self.topBar = [[UIView alloc] init];
+    self.topBar.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.chrome addSubview:self.topBar];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.topBar.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor constant:8],
+        [self.topBar.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-8],
+        [self.topBar.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:2],
+        [self.topBar.heightAnchor constraintEqualToConstant:44]
+    ]];
+
+    UIButton *close = [self circleSymbolButton:@"xmark" pointSize:15];
+    [close addTarget:self action:@selector(closeTapped) forControlEvents:UIControlEventTouchUpInside];
+    [self.topBar addSubview:close];
+    close.translatesAutoresizingMaskIntoConstraints = NO;
+    [NSLayoutConstraint activateConstraints:@[
+        [close.leadingAnchor constraintEqualToAnchor:self.topBar.leadingAnchor],
+        [close.centerYAnchor constraintEqualToAnchor:self.topBar.centerYAnchor],
+        [close.widthAnchor constraintEqualToConstant:44],
+        [close.heightAnchor constraintEqualToConstant:44]
+    ]];
+
+    self.lockButton = [self circleSymbolButton:@"lock.open" pointSize:15];
+    [self.lockButton addTarget:self action:@selector(lockTapped) forControlEvents:UIControlEventTouchUpInside];
+    [self.topBar addSubview:self.lockButton];
+    self.lockButton.translatesAutoresizingMaskIntoConstraints = NO;
+    [NSLayoutConstraint activateConstraints:@[
+        [self.lockButton.trailingAnchor constraintEqualToAnchor:self.topBar.trailingAnchor],
+        [self.lockButton.centerYAnchor constraintEqualToAnchor:self.topBar.centerYAnchor],
+        [self.lockButton.widthAnchor constraintEqualToConstant:44],
+        [self.lockButton.heightAnchor constraintEqualToConstant:44]
+    ]];
+
+    self.titleLabel = [[UILabel alloc] init];
+    self.titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    self.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
+    self.titleLabel.textColor = [UIColor whiteColor];
+    self.titleLabel.textAlignment = NSTextAlignmentCenter;
+    self.titleLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
+    self.titleLabel.layer.shadowColor = [UIColor blackColor].CGColor;
+    self.titleLabel.layer.shadowOpacity = 0.45;
+    self.titleLabel.layer.shadowRadius = 4;
+    self.titleLabel.layer.shadowOffset = CGSizeMake(0, 1);
+    [self.topBar addSubview:self.titleLabel];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.titleLabel.centerXAnchor constraintEqualToAnchor:self.topBar.centerXAnchor],
+        [self.titleLabel.centerYAnchor constraintEqualToAnchor:self.topBar.centerYAnchor],
+        [self.titleLabel.leadingAnchor constraintGreaterThanOrEqualToAnchor:close.trailingAnchor constant:8],
+        [self.titleLabel.trailingAnchor constraintLessThanOrEqualToAnchor:self.lockButton.leadingAnchor constant:-8]
+    ]];
+}
+
+- (void)buildBottomBar {
+    self.bottomBar = [[UIView alloc] init];
+    self.bottomBar.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.chrome addSubview:self.bottomBar];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.bottomBar.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor constant:16],
+        [self.bottomBar.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-16],
+        [self.bottomBar.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-4]
+    ]];
+
+    // 时间
+    self.elapsedLabel = [[UILabel alloc] init];
+    self.elapsedLabel.font = [UIFont monospacedDigitSystemFontOfSize:12 weight:UIFontWeightSemibold];
+    self.elapsedLabel.textColor = [UIColor whiteColor];
+    self.elapsedLabel.text = @"0:00";
+
+    self.remainingLabel = [[UILabel alloc] init];
+    self.remainingLabel.font = [UIFont monospacedDigitSystemFontOfSize:12 weight:UIFontWeightMedium];
+    self.remainingLabel.textColor = [UIColor colorWithWhite:1 alpha:0.68];
+    self.remainingLabel.textAlignment = NSTextAlignmentRight;
+    self.remainingLabel.text = @"-0:00";
+
+    UIView *timeRow = [[UIView alloc] init];
+    timeRow.translatesAutoresizingMaskIntoConstraints = NO;
+    [timeRow addSubview:self.elapsedLabel];
+    [timeRow addSubview:self.remainingLabel];
+    self.elapsedLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    self.remainingLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    [NSLayoutConstraint activateConstraints:@[
+        [self.elapsedLabel.leadingAnchor constraintEqualToAnchor:timeRow.leadingAnchor constant:2],
+        [self.elapsedLabel.topAnchor constraintEqualToAnchor:timeRow.topAnchor],
+        [self.elapsedLabel.bottomAnchor constraintEqualToAnchor:timeRow.bottomAnchor],
+        [self.remainingLabel.trailingAnchor constraintEqualToAnchor:timeRow.trailingAnchor constant:-2],
+        [self.remainingLabel.topAnchor constraintEqualToAnchor:timeRow.topAnchor],
+        [self.remainingLabel.bottomAnchor constraintEqualToAnchor:timeRow.bottomAnchor],
+        [timeRow.heightAnchor constraintEqualToConstant:18]
+    ]];
+
+    // 进度条
+    self.scrubBar = [[VPScrubBar alloc] init];
+    self.scrubBar.translatesAutoresizingMaskIntoConstraints = NO;
+    __weak typeof(self) weakSelf = self;
+    self.scrubBar.onScrub = ^(double ratio, BOOL began) {
+        [weakSelf handleScrubToRatio:ratio began:began];
+    };
+    self.scrubBar.onCommit = ^(double ratio) {
+        [weakSelf handleScrubCommit:ratio];
+    };
+
+    // 播放控制
+    self.backButton = [self transportButton:@"gobackward.10"];
+    [self.backButton addTarget:self action:@selector(back10Tapped) forControlEvents:UIControlEventTouchUpInside];
+    self.forwardButton = [self transportButton:@"goforward.10"];
+    [self.forwardButton addTarget:self action:@selector(forward10Tapped) forControlEvents:UIControlEventTouchUpInside];
+
+    self.playButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    self.playButton.translatesAutoresizingMaskIntoConstraints = NO;
+    self.playButton.backgroundColor = [UIColor whiteColor];
+    self.playButton.tintColor = [UIColor blackColor];
+    self.playButton.layer.cornerRadius = 31;
+    self.playButton.layer.cornerCurve = kCACornerCurveContinuous;
+    self.playButton.imageView.contentMode = UIViewContentModeScaleAspectFit;
+    [self.playButton setPreferredSymbolConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:26 weight:UIFontWeightBold] forImageInState:UIControlStateNormal];
+    [self.playButton addTarget:self action:@selector(playTapped) forControlEvents:UIControlEventTouchUpInside];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.playButton.widthAnchor constraintEqualToConstant:62],
+        [self.playButton.heightAnchor constraintEqualToConstant:62]
+    ]];
+
+    UIStackView *transport = [[UIStackView alloc] initWithArrangedSubviews:@[self.backButton, self.playButton, self.forwardButton]];
+    transport.translatesAutoresizingMaskIntoConstraints = NO;
+    transport.axis = UILayoutConstraintAxisHorizontal;
+    transport.alignment = UIStackViewAlignmentCenter;
+    transport.distribution = UIStackViewDistributionEqualSpacing;
+    transport.spacing = 36;
+    UIView *transportHolder = [[UIView alloc] init];
+    transportHolder.translatesAutoresizingMaskIntoConstraints = NO;
+    [transportHolder addSubview:transport];
+    [NSLayoutConstraint activateConstraints:@[
+        [transport.centerXAnchor constraintEqualToAnchor:transportHolder.centerXAnchor],
+        [transport.topAnchor constraintEqualToAnchor:transportHolder.topAnchor],
+        [transport.bottomAnchor constraintEqualToAnchor:transportHolder.bottomAnchor],
+        [transportHolder.heightAnchor constraintEqualToConstant:76]
+    ]];
+
+    // 工具栏
+    self.speedButton = [self utilityButtonSymbol:nil title:@"1×" subtitle:@"倍速"];
+    [self.speedButton addTarget:self action:@selector(speedTapped) forControlEvents:UIControlEventTouchUpInside];
+    self.fitButton = [self utilityButtonSymbol:@"rectangle.arrowtriangle.2.inward" title:@"画面" subtitle:nil];
+    [self.fitButton addTarget:self action:@selector(fitTapped) forControlEvents:UIControlEventTouchUpInside];
+    self.loopButton = [self utilityButtonSymbol:@"repeat" title:@"循环" subtitle:nil];
+    [self.loopButton addTarget:self action:@selector(loopTapped) forControlEvents:UIControlEventTouchUpInside];
+    self.subtitleButton = [self utilityButtonSymbol:@"captions.bubble" title:@"字幕" subtitle:nil];
+    [self.subtitleButton addTarget:self action:@selector(subtitleTapped) forControlEvents:UIControlEventTouchUpInside];
+    self.listButton = [self utilityButtonSymbol:@"list.bullet" title:@"列表" subtitle:nil];
+    [self.listButton addTarget:self action:@selector(listTapped) forControlEvents:UIControlEventTouchUpInside];
+
+    UIStackView *utilities = [[UIStackView alloc] initWithArrangedSubviews:@[
+        self.speedButton, self.fitButton, self.loopButton, self.subtitleButton, self.listButton
+    ]];
+    utilities.translatesAutoresizingMaskIntoConstraints = NO;
+    utilities.axis = UILayoutConstraintAxisHorizontal;
+    utilities.distribution = UIStackViewDistributionFillEqually;
+    utilities.alignment = UIStackViewAlignmentFill;
+    [utilities.heightAnchor constraintEqualToConstant:52].active = YES;
+
+    UIStackView *column = [[UIStackView alloc] initWithArrangedSubviews:@[timeRow, self.scrubBar, transportHolder, utilities]];
+    column.translatesAutoresizingMaskIntoConstraints = NO;
+    column.axis = UILayoutConstraintAxisVertical;
+    column.spacing = 2;
+    column.alignment = UIStackViewAlignmentFill;
+    [self.bottomBar addSubview:column];
+    [NSLayoutConstraint activateConstraints:@[
+        [column.leadingAnchor constraintEqualToAnchor:self.bottomBar.leadingAnchor],
+        [column.trailingAnchor constraintEqualToAnchor:self.bottomBar.trailingAnchor],
+        [column.topAnchor constraintEqualToAnchor:self.bottomBar.topAnchor],
+        [column.bottomAnchor constraintEqualToAnchor:self.bottomBar.bottomAnchor],
+        [self.scrubBar.heightAnchor constraintEqualToConstant:30]
+    ]];
+}
+
+- (void)buildHUD {
+    self.hud = [[VPHUDView alloc] initWithFrame:CGRectMake(0, 0, 140, 74)];
+    self.hud.translatesAutoresizingMaskIntoConstraints = NO;
+    self.hud.alpha = 0;
+    [self.view addSubview:self.hud];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.hud.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
+        [self.hud.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor]
+    ]];
+
+    self.spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleLarge];
+    self.spinner.translatesAutoresizingMaskIntoConstraints = NO;
+    self.spinner.color = [UIColor whiteColor];
+    self.spinner.hidesWhenStopped = YES;
+    [self.view addSubview:self.spinner];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.spinner.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
+        [self.spinner.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor]
+    ]];
+
+    // 锁定后唯一保留的按钮，独立于 chrome，永远可点。
+    self.unlockButton = [self circleSymbolButton:@"lock.fill" pointSize:15];
+    self.unlockButton.translatesAutoresizingMaskIntoConstraints = NO;
+    self.unlockButton.alpha = 0.6;
+    self.unlockButton.hidden = YES;
+    [self.unlockButton addTarget:self action:@selector(lockTapped) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:self.unlockButton];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.unlockButton.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor constant:8],
+        [self.unlockButton.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:2],
+        [self.unlockButton.widthAnchor constraintEqualToConstant:44],
+        [self.unlockButton.heightAnchor constraintEqualToConstant:44]
+    ]];
+}
+
+- (void)buildOverlays {
+    self.endedOverlay = [self buildEndedOverlay];
+    [self.view addSubview:self.endedOverlay];
+    self.endedOverlay.translatesAutoresizingMaskIntoConstraints = NO;
+    [NSLayoutConstraint activateConstraints:@[
+        [self.endedOverlay.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
+        [self.endedOverlay.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor]
+    ]];
+    self.endedOverlay.hidden = YES;
+
+    self.failedOverlay = [self buildFailedOverlay];
+    [self.view addSubview:self.failedOverlay];
+    self.failedOverlay.translatesAutoresizingMaskIntoConstraints = NO;
+    [NSLayoutConstraint activateConstraints:@[
+        [self.failedOverlay.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
+        [self.failedOverlay.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor],
+        [self.failedOverlay.widthAnchor constraintLessThanOrEqualToConstant:330]
+    ]];
+    self.failedOverlay.hidden = YES;
+}
+
+- (UIView *)buildEndedOverlay {
+    UIView *card = [[UIView alloc] init];
+    card.backgroundColor = [UIColor colorWithWhite:0 alpha:0.62];
+    card.layer.cornerRadius = 22;
+    card.layer.cornerCurve = kCACornerCurveContinuous;
+    card.userInteractionEnabled = YES;
+
+    UIButton *replay = [UIButton buttonWithType:UIButtonTypeSystem];
+    replay.translatesAutoresizingMaskIntoConstraints = NO;
+    replay.backgroundColor = [UIColor whiteColor];
+    replay.tintColor = [UIColor blackColor];
+    replay.layer.cornerRadius = 31;
+    [replay setPreferredSymbolConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:25 weight:UIFontWeightBold] forImageInState:UIControlStateNormal];
+    [replay setImage:[UIImage systemImageNamed:@"arrow.counterclockwise"] forState:UIControlStateNormal];
+    [replay addTarget:self action:@selector(replayTapped) forControlEvents:UIControlEventTouchUpInside];
+
+    UILabel *title = [[UILabel alloc] init];
+    title.translatesAutoresizingMaskIntoConstraints = NO;
+    title.text = @"播放结束";
+    title.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+    title.textColor = [UIColor colorWithWhite:1 alpha:0.85];
+    title.textAlignment = NSTextAlignmentCenter;
+
+    UIButton *next = [UIButton buttonWithType:UIButtonTypeSystem];
+    next.translatesAutoresizingMaskIntoConstraints = NO;
+    next.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+    [next setTitle:@"下一个" forState:UIControlStateNormal];
+    [next setImage:[UIImage systemImageNamed:@"forward.end.fill"] forState:UIControlStateNormal];
+    next.tintColor = [VPTheme accent];
+    next.configuration = nil;
+    [next setTitleColor:[VPTheme accent] forState:UIControlStateNormal];
+    [next addTarget:self action:@selector(nextTapped) forControlEvents:UIControlEventTouchUpInside];
+    next.imageEdgeInsets = UIEdgeInsetsMake(0, -6, 0, 0);
+    next.titleEdgeInsets = UIEdgeInsetsMake(0, 6, 0, 0);
+    next.hidden = self.items.count <= 1;
+    next.tag = 991;
+
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[replay, title, next]];
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.alignment = UIStackViewAlignmentCenter;
+    stack.spacing = 12;
+    [card addSubview:stack];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [replay.widthAnchor constraintEqualToConstant:62],
+        [replay.heightAnchor constraintEqualToConstant:62],
+        [stack.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:28],
+        [stack.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-28],
+        [stack.topAnchor constraintEqualToAnchor:card.topAnchor constant:24],
+        [stack.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-24]
+    ]];
+    return card;
+}
+
+- (UIView *)buildFailedOverlay {
+    UIView *card = [[UIView alloc] init];
+    card.backgroundColor = [UIColor colorWithWhite:0 alpha:0.78];
+    card.layer.cornerRadius = 20;
+    card.layer.cornerCurve = kCACornerCurveContinuous;
+
+    UIImageView *icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"exclamationmark.triangle.fill"]];
+    icon.tintColor = [VPTheme danger];
+    icon.contentMode = UIViewContentModeScaleAspectFit;
+
+    UILabel *title = [[UILabel alloc] init];
+    title.text = @"这个视频打不开";
+    title.font = [UIFont systemFontOfSize:16 weight:UIFontWeightBold];
+    title.textColor = [UIColor whiteColor];
+    title.textAlignment = NSTextAlignmentCenter;
+
+    UILabel *message = [[UILabel alloc] init];
+    message.text = @"文件可能损坏，或者用了当前引擎不支持的封装、编码。";
+    message.font = [UIFont systemFontOfSize:13 weight:UIFontWeightRegular];
+    message.textColor = [VPTheme secondaryLabel];
+    message.numberOfLines = 0;
+    message.textAlignment = NSTextAlignmentCenter;
+
+    UIButton *retry = [UIButton buttonWithType:UIButtonTypeSystem];
+    [retry setTitle:@"重新试一次" forState:UIControlStateNormal];
+    retry.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
+    [retry setTitleColor:[UIColor blackColor] forState:UIControlStateNormal];
+    retry.backgroundColor = [UIColor whiteColor];
+    retry.layer.cornerRadius = 20;
+    retry.contentEdgeInsets = UIEdgeInsetsMake(10, 22, 10, 22);
+    [retry addTarget:self action:@selector(retryTapped) forControlEvents:UIControlEventTouchUpInside];
+
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[icon, title, message, retry]];
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.alignment = UIStackViewAlignmentCenter;
+    stack.spacing = 12;
+    [card addSubview:stack];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [icon.widthAnchor constraintEqualToConstant:30],
+        [icon.heightAnchor constraintEqualToConstant:30],
+        [stack.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:24],
+        [stack.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-24],
+        [stack.topAnchor constraintEqualToAnchor:card.topAnchor constant:24],
+        [stack.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-24]
+    ]];
+    return card;
+}
+
+#pragma mark - 控件工厂
+
+- (UIButton *)circleSymbolButton:(NSString *)symbol pointSize:(CGFloat)size {
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+    button.translatesAutoresizingMaskIntoConstraints = NO;
+    button.tintColor = [UIColor whiteColor];
+    button.backgroundColor = [UIColor colorWithWhite:0 alpha:0.34];
+    button.layer.cornerRadius = 22;
+    [button setPreferredSymbolConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:size weight:UIFontWeightSemibold] forImageInState:UIControlStateNormal];
+    [button setImage:[UIImage systemImageNamed:symbol] forState:UIControlStateNormal];
+    return button;
+}
+
+- (UIButton *)transportButton:(NSString *)symbol {
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+    button.translatesAutoresizingMaskIntoConstraints = NO;
+    button.tintColor = [UIColor whiteColor];
+    [button setPreferredSymbolConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:26 weight:UIFontWeightSemibold] forImageInState:UIControlStateNormal];
+    [button setImage:[UIImage systemImageNamed:symbol] forState:UIControlStateNormal];
+    [NSLayoutConstraint activateConstraints:@[
+        [button.widthAnchor constraintEqualToConstant:50],
+        [button.heightAnchor constraintEqualToConstant:50]
+    ]];
+    return button;
+}
+
+- (UIButton *)utilityButtonSymbol:(NSString * _Nullable)symbol title:(NSString *)title subtitle:(NSString *)subtitle {
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+    button.translatesAutoresizingMaskIntoConstraints = NO;
+    [self updateUtilityButton:button symbol:symbol title:title subtitle:subtitle active:NO];
+    return button;
+}
+
+- (void)updateUtilityButton:(UIButton *)button symbol:(NSString * _Nullable)symbol title:(NSString *)title subtitle:(NSString *)subtitle active:(BOOL)active {
+    UIButtonConfiguration *config = [UIButtonConfiguration plainButtonConfiguration];
+    config.imagePlacement = NSDirectionalRectEdgeTop;
+    config.imagePadding = 3;
+    UIColor *tint = active ? [VPTheme accent] : [UIColor colorWithWhite:1 alpha:0.92];
+    config.baseForegroundColor = tint;
+    config.contentInsets = NSDirectionalEdgeInsetsMake(4, 0, 4, 0);
+
+    NSMutableParagraphStyle *paragraph = [[NSMutableParagraphStyle alloc] init];
+    paragraph.alignment = NSTextAlignmentCenter;
+    if (subtitle.length > 0) {
+        config.attributedTitle = [[NSAttributedString alloc] initWithString:title
+                                                                 attributes:@{NSFontAttributeName: [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightBold],
+                                                                              NSForegroundColorAttributeName: tint,
+                                                                              NSParagraphStyleAttributeName: paragraph}];
+        config.attributedSubtitle = [[NSAttributedString alloc] initWithString:subtitle
+                                                                    attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:9 weight:UIFontWeightMedium],
+                                                                                 NSForegroundColorAttributeName: (active ? tint : [VPTheme secondaryLabel]),
+                                                                                 NSParagraphStyleAttributeName: paragraph}];
+        config.image = nil;
+        config.imagePadding = 0;
+    } else {
+        config.image = [UIImage systemImageNamed:symbol];
+        config.preferredSymbolConfigurationForImage = [UIImageSymbolConfiguration configurationWithPointSize:16 weight:UIFontWeightSemibold];
+        config.attributedTitle = [[NSAttributedString alloc] initWithString:title
+                                                                 attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:9 weight:UIFontWeightMedium],
+                                                                              NSForegroundColorAttributeName: (active ? tint : [VPTheme secondaryLabel]),
+                                                                              NSParagraphStyleAttributeName: paragraph}];
+    }
+    button.configuration = config;
+}
+
+#pragma mark - 手势
+
+- (void)addGestures {
+    UITapGestureRecognizer *single = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleSingleTap:)];
+    single.delegate = self;
+
+    UITapGestureRecognizer *doubleTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleDoubleTap:)];
+    doubleTap.numberOfTapsRequired = 2;
+    doubleTap.delegate = self;
+    [single requireGestureRecognizerToFail:doubleTap];
+
+    UILongPressGestureRecognizer *longPress = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(handleLongPress:)];
+    longPress.minimumPressDuration = 0.38;
+    longPress.delegate = self;
+
+    UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handlePan:)];
+    pan.delegate = self;
+    pan.maximumNumberOfTouches = 1;
+
+    [self.gestureLayer addGestureRecognizer:single];
+    [self.gestureLayer addGestureRecognizer:doubleTap];
+    [self.gestureLayer addGestureRecognizer:longPress];
+    [self.gestureLayer addGestureRecognizer:pan];
+}
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:(UITouch *)touch {
+    if (self.locked) {
+        return YES;
+    }
+    return YES;
+}
+
+- (void)handleSingleTap:(UITapGestureRecognizer *)gesture {
+    if (self.locked) {
+        [self flashIcon:@"lock.fill" text:@"已锁定 · 点左上角解锁"];
+        return;
+    }
+    [self toggleControls];
+}
+
+- (void)handleDoubleTap:(UITapGestureRecognizer *)gesture {
+    if (self.locked) { return; }
+    NSNumber *doubleTapSetting = [[NSUserDefaults standardUserDefaults] objectForKey:@"vp.doubleTapEnabled"];
+    if (doubleTapSetting && !doubleTapSetting.boolValue) { return; }
+    CGPoint point = [gesture locationInView:self.gestureLayer];
+    double delta = point.x < CGRectGetMidX(self.gestureLayer.bounds) ? -10 : 10;
+    [self.engine skip:delta];
+    [self flashIcon:(delta < 0 ? @"gobackward.10" : @"goforward.10")
+               text:(delta < 0 ? @"−10 秒" : @"+10 秒")];
+    [self showControlsTemporarily];
+}
+
+- (void)handleLongPress:(UILongPressGestureRecognizer *)gesture {
+    if (self.locked) { return; }
+    if (gesture.state == UIGestureRecognizerStateBegan) {
+        [self.engine setSpeed:2.0f];
+        [self flashIcon:@"speedometer" text:@"2× 倍速"];
+    } else if (gesture.state == UIGestureRecognizerStateEnded ||
+               gesture.state == UIGestureRecognizerStateCancelled) {
+        [self.engine setSpeed:[self savedSpeed]];
+        [self hideHUDAnimated];
+        [self refreshUtilityButtons];
+    }
+}
+
+- (void)handlePan:(UIPanGestureRecognizer *)gesture {
+    if (self.locked) { return; }
+    CGPoint translation = [gesture translationInView:self.gestureLayer];
+    CGSize size = self.gestureLayer.bounds.size;
+
+    if (gesture.state == UIGestureRecognizerStateBegan) {
+        self.dragAxis = VPDragAxisNone;
+        self.dragStartPoint = [gesture locationInView:self.gestureLayer];
+        self.dragStartTime = self.engine.currentTime;
+        self.dragStartVolume = self.engine.volume;
+        self.dragStartBrightness = [UIScreen mainScreen].brightness;
+        self.dragOnLeft = self.dragStartPoint.x < size.width / 2.0;
+    }
+
+    if (gesture.state == UIGestureRecognizerStateChanged) {
+        if (self.dragAxis == VPDragAxisNone) {
+            if (hypot(translation.x, translation.y) < 12) { return; }
+            self.dragAxis = fabs(translation.x) > fabs(translation.y) ? VPDragAxisHorizontal : VPDragAxisVertical;
+            [self cancelHide];
+        }
+        if (self.dragAxis == VPDragAxisHorizontal) {
+            double range = MIN(MAX(self.engine.duration, 60), 480);
+            double delta = (translation.x / MAX(size.width, 1)) * range;
+            double target = MIN(MAX(0, self.dragStartTime + delta), MAX(self.engine.duration, 0));
+            self.dragTargetTime = target;
+            [self showHUDIcon:@"arrow.left.and.right"
+                         text:[NSString stringWithFormat:@"%@  %@", VPClock(target), VPSignedClock(delta)]];
+            [self.preview requestPreviewAtTime:target completion:^(UIImage *image) {
+                [self.scrubBar updatePreviewImage:image timeText:VPClock(target)];
+            }];
+            [self.scrubBar setProgress:(self.engine.duration > 0 ? target / self.engine.duration : 0)];
+        } else {
+            double delta = translation.y / MAX(size.height, 1);
+            if (self.dragOnLeft) {
+                CGFloat brightness = MIN(MAX(self.dragStartBrightness - delta, 0), 1);
+                [UIScreen mainScreen].brightness = brightness;
+                [self showHUDIcon:@"sun.max.fill" text:[NSString stringWithFormat:@"亮度 %d%%", (int)round(brightness * 100)]];
+            } else {
+                int volume = (int)round(MIN(MAX(self.dragStartVolume - delta * 100, 0), 100));
+                [self.engine setVolume:volume];
+                [self showHUDIcon:(volume == 0 ? @"speaker.slash.fill" : @"speaker.wave.2.fill")
+                             text:[NSString stringWithFormat:@"音量 %d%%", volume]];
+            }
+        }
+    }
+
+    if (gesture.state == UIGestureRecognizerStateEnded ||
+        gesture.state == UIGestureRecognizerStateCancelled) {
+        if (self.dragAxis == VPDragAxisHorizontal) {
+            [self.engine seekTo:self.dragTargetTime];
+        }
+        self.dragAxis = VPDragAxisNone;
+        [self scheduleHUDHideAfter:0.5];
+        [self showControlsTemporarily];
+    }
+}
+
+- (void)handleScrubToRatio:(double)ratio began:(BOOL)began {
+    double duration = self.engine.duration > 0 ? self.engine.duration : self.item.duration;
+    if (duration <= 0) { return; }
+    double target = MIN(MAX(ratio * duration, 0), duration);
+    self.dragTargetTime = target;
+    self.dragAxis = VPDragAxisHorizontal;
+    [self cancelHide];
+    self.elapsedLabel.text = VPClock(target);
+    self.remainingLabel.text = [@"-" stringByAppendingString:VPClock(MAX(0, duration - target))];
+    [self.scrubBar updatePreviewImage:nil timeText:VPClock(target)];
+    __weak typeof(self) weakSelf = self;
+    [self.preview requestPreviewAtTime:target completion:^(UIImage *image) {
+        [weakSelf.scrubBar updatePreviewImage:image timeText:VPClock(target)];
+    }];
+}
+
+- (void)handleScrubCommit:(double)ratio {
+    double duration = self.engine.duration > 0 ? self.engine.duration : self.item.duration;
+    self.dragAxis = VPDragAxisNone;
+    if (duration <= 0) { return; }
+    [self.engine seekTo:MIN(MAX(ratio * duration, 0), duration)];
+    [self showControlsTemporarily];
+}
+
+#pragma mark - 播放控制动作
+
+- (void)closeTapped {
+    [self saveProgress];
+    [self dismissViewControllerAnimated:YES completion:nil];
+}
+
+- (void)lockTapped {
+    self.locked = !self.locked;
+    if (self.locked) {
+        self.controlsVisible = NO;
+        [self cancelHide];
+    } else {
+        self.controlsVisible = YES;
+    }
+    [self applyChromeVisibilityAnimated:YES];
+    if (self.locked) {
+        [self flashIcon:@"lock.fill" text:@"已锁定，误触不会暂停"];
+    } else {
+        [self showControlsTemporarily];
+    }
+}
+
+- (void)playTapped {
+    [self.engine togglePlay];
+    [self showControlsTemporarily];
+}
+
+- (void)back10Tapped {
+    [self.engine skip:-10];
+    [self flashIcon:@"gobackward.10" text:@"−10 秒"];
+    [self showControlsTemporarily];
+}
+
+- (void)forward10Tapped {
+    [self.engine skip:10];
+    [self flashIcon:@"goforward.10" text:@"+10 秒"];
+    [self showControlsTemporarily];
+}
+
+- (void)replayTapped {
+    [self.engine replay];
+    [self refreshAllControls];
+    [self scheduleHide];
+}
+
+- (void)nextTapped {
+    [self playNextItem];
+}
+
+- (void)retryTapped {
+    [self.engine retry];
+    self.failedOverlay.hidden = YES;
+    [self updateLoadingIndicator];
+}
+
+- (void)speedTapped {
+    [self.engine cycleSpeed];
+    [[NSUserDefaults standardUserDefaults] setDouble:self.engine.speed forKey:@"vp.speed"];
+    [self refreshUtilityButtons];
+    [self flashIcon:@"speedometer" text:[self speedText]];
+    [self showControlsTemporarily];
+}
+
+- (void)fitTapped {
+    VPFitMode next;
+    switch (self.engine.fitMode) {
+        case VPFitModeAuto: next = VPFitModeFit; break;
+        case VPFitModeFit: next = VPFitModeFill; break;
+        default: next = VPFitModeAuto; break;
+    }
+    self.engine.fitMode = next;
+    [[NSUserDefaults standardUserDefaults] setInteger:next forKey:@"vp.fitMode"];
+    [self refreshUtilityButtons];
+    [self flashIcon:@"rectangle.arrowtriangle.2.inward" text:[self fitText]];
+    [self showControlsTemporarily];
+}
+
+- (void)loopTapped {
+    self.loopMode = (VPLoopMode)((self.loopMode + 1) % 3);
+    [[NSUserDefaults standardUserDefaults] setInteger:self.loopMode forKey:@"vp.loopMode"];
+    [self refreshUtilityButtons];
+    [self flashIcon:(self.loopMode == VPLoopModeOne ? @"repeat.1" : @"repeat") text:[self loopText]];
+    [self showControlsTemporarily];
+}
+
+- (void)subtitleTapped {
+    [self showSubtitleSheet];
+    [self showControlsTemporarily];
+}
+
+- (void)listTapped {
+    [self presentPlaylist];
+}
+
+#pragma mark - 字幕
+
+- (void)showSubtitleSheet {
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"字幕与音轨"
+                                                                   message:nil
+                                                            preferredStyle:UIAlertControllerStyleActionSheet];
+
+    NSArray<NSString *> *subs = [self.engine subtitleTrackNames];
+    NSArray<NSNumber *> *subIndexes = [self.engine subtitleTrackIndexes];
+    int current = [self.engine currentSubtitleTrackIndex];
+
+    [sheet addAction:[UIAlertAction actionWithTitle:(current <= 0 ? @"✓ 关闭字幕" : @"关闭字幕")
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction *action) {
+        [self.engine selectSubtitleTrackIndex:-1];
+    }]];
+
+    for (NSUInteger i = 0; i < subs.count; i++) {
+        int index = subIndexes[i].intValue;
+        NSString *title = subs[i];
+        if (index == current) { title = [@"✓ " stringByAppendingString:title]; }
+        [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            [self.engine selectSubtitleTrackIndex:index];
+        }]];
+    }
+
+    [sheet addAction:[UIAlertAction actionWithTitle:@"从文件添加字幕…" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        [self presentSubtitleImporter];
+    }]];
+
+    NSArray<NSString *> *audios = [self.engine audioTrackNames];
+    if (audios.count > 1) {
+        [sheet addAction:[UIAlertAction actionWithTitle:@"切换音轨…" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            [self presentAudioSheet];
+        }]];
+    }
+
+    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    sheet.popoverPresentationController.sourceView = self.subtitleButton;
+    sheet.popoverPresentationController.sourceRect = self.subtitleButton.bounds;
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)presentAudioSheet {
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"音轨" message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+    NSArray<NSString *> *names = [self.engine audioTrackNames];
+    NSArray<NSNumber *> *indexes = [self.engine audioTrackIndexes];
+    int current = [self.engine currentAudioTrackIndex];
+    for (NSUInteger i = 0; i < names.count; i++) {
+        int index = indexes[i].intValue;
+        NSString *title = names[i];
+        if (index == current) { title = [@"✓ " stringByAppendingString:title]; }
+        [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            [self.engine selectAudioTrackIndex:index];
+        }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)presentSubtitleImporter {
+    UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[
+        [UTType typeWithFilenameExtension:@"srt"],
+        [UTType typeWithFilenameExtension:@"ass"],
+        [UTType typeWithFilenameExtension:@"ssa"],
+        [UTType typeWithFilenameExtension:@"vtt"]
+    ] asCopy:YES];
+    picker.delegate = self;
+    picker.allowsMultipleSelection = NO;
+    [self presentViewController:picker animated:YES completion:nil];
+}
+
+- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    NSURL *url = urls.firstObject;
+    if (!url) { return; }
+    BOOL ok = [self.engine addExternalSubtitleURL:url];
+    [self flashIcon:(ok ? @"captions.bubble.fill" : @"exclamationmark.triangle.fill")
+               text:(ok ? @"字幕已加载" : @"字幕加载失败")];
+}
+
+#pragma mark - 播放列表
+
+- (void)presentPlaylist {
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"播放列表" message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+    for (NSUInteger i = 0; i < self.items.count; i++) {
+        VPVideoItem *item = self.items[i];
+        NSString *title = item.name;
+        if (i == (NSUInteger)self.index) { title = [@"▶︎ " stringByAppendingString:title]; }
+        if (title.length > 40) { title = [[title substringToIndex:40] stringByAppendingString:@"…"]; }
+        [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            [self switchToIndex:i];
+        }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)switchToIndex:(NSInteger)index {
+    if (index == self.index || index < 0 || index >= (NSInteger)self.items.count) { return; }
+    [self saveProgress];
+    self.index = index;
+    [self reloadCurrentItem];
+}
+
+- (void)playNextItem {
+    if (self.items.count <= 1) { return; }
+    NSInteger next = (self.index + 1) % (NSInteger)self.items.count;
+    [self saveProgress];
+    self.index = next;
+    [self reloadCurrentItem];
+}
+
+#pragma mark - 引擎装载
+
+- (VPPlayerEngine *)makeEngineForItem:(VPVideoItem *)item {
+    VPPlayerEngine *engine = [[VPPlayerEngine alloc] initWithURL:item.url];
+    double savedSpeed = [[NSUserDefaults standardUserDefaults] doubleForKey:@"vp.speed"];
+    if (savedSpeed >= 0.5 && savedSpeed <= 2.0) {
+        engine.speed = (float)savedSpeed;
+    }
+    NSInteger fit = [[NSUserDefaults standardUserDefaults] integerForKey:@"vp.fitMode"];
+    engine.fitMode = (VPFitMode)fit;
+
+    __weak typeof(self) weakSelf = self;
+    engine.onStatusChange = ^{ [weakSelf engineStatusChanged]; };
+    engine.onTimeChange = ^{ [weakSelf engineTimeChanged]; };
+    engine.onEnd = ^{ [weakSelf engineDidEnd]; };
+    return engine;
+}
+
+- (void)reloadCurrentItem {
+    [self.engine stop];
+    [self.engine detachView];
+    [self.surface.subviews makeObjectsPerformSelector:@selector(removeFromSuperview)];
+
+    self.item = self.items[self.index];
+    self.sidecarChecked = NO;
+    self.didRestoreProgress = NO;
+    self.didStartPlayback = YES;
+    self.titleLabel.text = self.item.name;
+
+    self.engine = [self makeEngineForItem:self.item];
+    self.preview = [[VPPreviewGenerator alloc] initWithURL:self.item.url];
+    self.endedOverlay.hidden = YES;
+    self.failedOverlay.hidden = YES;
+    [self startEngineRestoringProgress];
+    [self refreshAllControls];
+    [self showControlsTemporarily];
+}
+
+- (void)startEngineRestoringProgress {
+    [self.engine attachView:self.surface];
+    self.preview = [[VPPreviewGenerator alloc] initWithURL:self.item.url];
+    self.titleLabel.text = self.item.name;
+
+    double resume = 0;
+    BOOL resumeEnabled = YES;
+    NSNumber *saved = [[NSUserDefaults standardUserDefaults] objectForKey:@"vp.resumeEnabled"];
+    if (saved) { resumeEnabled = saved.boolValue; }
+    if (resumeEnabled) {
+        resume = [[VPLibrary shared] progressForItem:self.item];
+    }
+    double duration = self.item.duration;
+    if (duration > 0 && resume > duration - 3) { resume = 0; }
+
+    if (resume > 3) {
+        [self.engine startAtTime:resume];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [self flashIcon:@"play.circle.fill" text:[NSString stringWithFormat:@"继续播放 · %@", VPClock(resume)]];
+        });
+    } else {
+        [self.engine start];
+    }
+    self.lastSavedTime = 0;
+    [self updateLoadingIndicator];
+}
+
+#pragma mark - 引擎回调
+
+- (void)engineStatusChanged {
+    VPPlayerStatus status = self.engine.status;
+    self.endedOverlay.hidden = !(status == VPPlayerStatusEnded && self.loopMode == VPLoopModeOff);
+    self.failedOverlay.hidden = (status != VPPlayerStatusFailed);
+    [self updateLoadingIndicator];
+    [self refreshPlayButton];
+    [self refreshUtilityButtons];
+
+    if (status == VPPlayerStatusPlaying && !self.sidecarChecked) {
+        self.sidecarChecked = YES;
+        NSString *loaded = [self.engine loadSidecarSubtitle];
+        if (loaded.length > 0) {
+            [self flashIcon:@"captions.bubble.fill" text:[NSString stringWithFormat:@"已加载字幕 %@", loaded]];
+            [self refreshUtilityButtons];
+        }
+    }
+
+    if (status == VPPlayerStatusPlaying) {
+        [self scheduleHide];
+    } else if (status == VPPlayerStatusPaused || status == VPPlayerStatusEnded || status == VPPlayerStatusFailed) {
+        [self cancelHide];
+        [self showControlsTemporarily];
+    }
+}
+
+- (void)engineTimeChanged {
+    double duration = self.engine.duration > 0 ? self.engine.duration : self.item.duration;
+    double current = self.engine.currentTime;
+    self.elapsedLabel.text = VPClock(current);
+    self.remainingLabel.text = [@"-" stringByAppendingString:VPClock(MAX(0, duration - current))];
+    if (self.dragAxis != VPDragAxisHorizontal) {
+        self.scrubBar.progress = duration > 0 ? MIN(MAX(current / duration, 0), 1) : 0;
+    }
+    self.scrubBar.scrubEnabled = duration > 0;
+
+    if (fabs(current - self.lastSavedTime) > 5.0) {
+        self.lastSavedTime = current;
+        [self saveProgress];
+    }
+}
+
+- (void)engineDidEnd {
+    switch (self.loopMode) {
+        case VPLoopModeOne:
+            [self.engine replay];
+            break;
+        case VPLoopModeAll:
+            if (self.items.count > 1) { [self playNextItem]; } else { [self.engine replay]; }
+            break;
+        case VPLoopModeOff:
+        default: {
+            BOOL autoNext = YES;
+            NSNumber *saved = [[NSUserDefaults standardUserDefaults] objectForKey:@"vp.autoNext"];
+            if (saved) { autoNext = saved.boolValue; }
+            if (autoNext && self.items.count > 1) {
+                [self playNextItem];
+            } else {
+                self.endedOverlay.hidden = NO;
+                [self showControlsTemporarily];
+            }
+            break;
+        }
+    }
+}
+
+- (void)saveProgress {
+    double current = self.engine.currentTime;
+    if (current > 1 && self.item) {
+        [[VPLibrary shared] setProgress:current forItem:self.item];
+    }
+}
+
+#pragma mark - 界面刷新
+
+- (void)refreshAllControls {
+    [self refreshPlayButton];
+    [self refreshUtilityButtons];
+    [self updateLoadingIndicator];
+    self.elapsedLabel.text = @"0:00";
+    self.remainingLabel.text = [@"-" stringByAppendingString:VPClock(self.item.duration)];
+    self.scrubBar.scrubEnabled = self.engine.duration > 0;
+    self.endedOverlay.hidden = YES;
+    self.failedOverlay.hidden = YES;
+    self.titleLabel.text = self.item.name;
+}
+
+- (void)refreshPlayButton {
+    NSString *symbol;
+    switch (self.engine.status) {
+        case VPPlayerStatusEnded:
+            symbol = @"arrow.counterclockwise";
+            break;
+        case VPPlayerStatusPaused:
+        case VPPlayerStatusFailed:
+            symbol = @"play.fill";
+            break;
+        default:
+            symbol = self.engine.isPlaying ? @"pause.fill" : @"play.fill";
+            break;
+    }
+    [self.playButton setImage:[UIImage systemImageNamed:symbol] forState:UIControlStateNormal];
+}
+
+- (void)refreshUtilityButtons {
+    [self updateUtilityButton:self.speedButton symbol:nil title:[self speedText] subtitle:@"倍速" active:(fabs(self.engine.speed - 1.0) > 0.01)];
+    [self updateUtilityButton:self.fitButton symbol:@"rectangle.arrowtriangle.2.inward" title:[self fitText] subtitle:nil active:(self.engine.fitMode != VPFitModeAuto)];
+    [self updateUtilityButton:self.loopButton
+                       symbol:(self.loopMode == VPLoopModeOne ? @"repeat.1" : @"repeat")
+                        title:[self loopText]
+                     subtitle:nil
+                       active:(self.loopMode != VPLoopModeOff)];
+    BOOL hasSubtitle = ([self.engine currentSubtitleTrackIndex] > 0);
+    [self updateUtilityButton:self.subtitleButton symbol:@"captions.bubble" title:@"字幕" subtitle:nil active:hasSubtitle];
+}
+
+- (NSString *)speedText {
+    float speed = self.engine.speed;
+    if (fabs(speed - 1.0) < 0.01) { return @"1×"; }
+    if (fabs(speed - roundf(speed)) < 0.01) {
+        return [NSString stringWithFormat:@"%.0f×", speed];
+    }
+    return [NSString stringWithFormat:@"%.2f×", speed];
+}
+
+- (NSString *)fitText {
+    switch (self.engine.fitMode) {
+        case VPFitModeFit: return @"适应";
+        case VPFitModeFill: return @"填充";
+        default: return @"自动";
+    }
+}
+
+- (NSString *)loopText {
+    switch (self.loopMode) {
+        case VPLoopModeOne: return @"单个";
+        case VPLoopModeAll: return @"列表";
+        default: return @"关闭";
+    }
+}
+
+- (double)savedSpeed {
+    double speed = [[NSUserDefaults standardUserDefaults] doubleForKey:@"vp.speed"];
+    if (speed < 0.5 || speed > 2.0) { return 1.0; }
+    return speed;
+}
+
+#pragma mark - 控件显隐
+
+- (void)toggleControls {
+    self.controlsVisible = !self.controlsVisible;
+    [self applyChromeVisibilityAnimated:YES];
+    if (self.controlsVisible) {
+        [self scheduleHide];
+    } else {
+        [self cancelHide];
+    }
+}
+
+- (void)showControlsTemporarily {
+    self.controlsVisible = YES;
+    [self applyChromeVisibilityAnimated:YES];
+    [self scheduleHide];
+}
+
+- (void)applyChromeVisibilityAnimated:(BOOL)animated {
+    BOOL visible = self.controlsVisible && !self.locked;
+    CGFloat alpha = visible ? 1.0 : 0.0;
+    void (^changes)(void) = ^{
+        self.chrome.alpha = alpha;
+        self.topScrimView.alpha = alpha;
+        self.bottomScrimView.alpha = alpha;
+    };
+    if (animated) {
+        [UIView animateWithDuration:0.2 delay:0 options:UIViewAnimationOptionCurveEaseOut animations:changes completion:nil];
+    } else {
+        changes();
+    }
+    self.chrome.userInteractionEnabled = visible;
+    self.unlockButton.hidden = !self.locked;
+    [self.view bringSubviewToFront:self.unlockButton];
+}
+
+- (void)scheduleHide {
+    [self cancelHide];
+    if (!self.engine.isPlaying || self.locked) { return; }
+    __weak typeof(self) weakSelf = self;
+    self.hideTimer = [NSTimer scheduledTimerWithTimeInterval:4.0 repeats:NO block:^(NSTimer *timer) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self || !self.engine.isPlaying || self.locked) { return; }
+        self.controlsVisible = NO;
+        [self applyChromeVisibilityAnimated:YES];
+    }];
+}
+
+- (void)cancelHide {
+    [self.hideTimer invalidate];
+    self.hideTimer = nil;
+}
+
+#pragma mark - HUD
+
+- (void)showHUDIcon:(NSString *)symbol text:(NSString *)text {
+    [self.hud showIcon:symbol text:text];
+    [self.hudTimer invalidate];
+    if (self.hud.alpha < 0.99) {
+        [UIView animateWithDuration:0.12 animations:^{ self.hud.alpha = 1.0; }];
+    }
+}
+
+- (void)flashIcon:(NSString *)symbol text:(NSString *)text {
+    [self showHUDIcon:symbol text:text];
+    [self scheduleHUDHideAfter:1.2];
+}
+
+- (void)scheduleHUDHideAfter:(NSTimeInterval)delay {
+    [self.hudTimer invalidate];
+    __weak typeof(self) weakSelf = self;
+    self.hudTimer = [NSTimer scheduledTimerWithTimeInterval:delay repeats:NO block:^(NSTimer *timer) {
+        [weakSelf hideHUDAnimated];
+    }];
+}
+
+- (void)hideHUDAnimated {
+    [self.hudTimer invalidate];
+    self.hudTimer = nil;
+    [UIView animateWithDuration:0.2 animations:^{ self.hud.alpha = 0; }];
+}
+
+#pragma mark - 加载指示
+
+- (void)updateLoadingIndicator {
+    BOOL opening = (self.engine.status == VPPlayerStatusOpening);
+    if (opening) {
+        // HIG：只有等待超过 2 秒才需要转圈，瞬间打开的不要闪一下。
+        if (!self.loadingTimer.isValid) {
+            __weak typeof(self) weakSelf = self;
+            self.loadingTimer = [NSTimer scheduledTimerWithTimeInterval:2.0 repeats:NO block:^(NSTimer *timer) {
+                __strong typeof(weakSelf) self = weakSelf;
+                if (self.engine.status == VPPlayerStatusOpening) {
+                    [self.spinner startAnimating];
+                }
+            }];
+        }
+    } else {
+        [self.loadingTimer invalidate];
+        self.loadingTimer = nil;
+        [self.spinner stopAnimating];
+    }
+}
+
+#pragma mark - 通知
+
+- (void)registerNotifications {
+    NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+    [center addObserver:self selector:@selector(appDidEnterBackground) name:UIApplicationDidEnterBackgroundNotification object:nil];
+    [center addObserver:self selector:@selector(appWillEnterForeground) name:UIApplicationWillEnterForegroundNotification object:nil];
+    [center addObserver:self selector:@selector(audioRouteChanged:) name:AVAudioSessionRouteChangeNotification object:nil];
+    [center addObserver:self selector:@selector(audioInterrupted:) name:AVAudioSessionInterruptionNotification object:nil];
+}
+
+- (void)appDidEnterBackground {
+    [self.engine pauseForBackground];
+    [self saveProgress];
+    [self showControlsTemporarily];
+}
+
+- (void)appWillEnterForeground {
+    [self.engine reactivateAudio];
+}
+
+- (void)audioRouteChanged:(NSNotification *)note {
+    NSNumber *reason = note.userInfo[AVAudioSessionRouteChangeReasonKey];
+    if (reason.integerValue == AVAudioSessionRouteChangeReasonOldDeviceUnavailable) {
+        // 拔耳机立刻暂停，避免突然外放。
+        [self.engine pauseForBackground];
+        [self showControlsTemporarily];
+    }
+}
+
+- (void)audioInterrupted:(NSNotification *)note {
+    NSNumber *type = note.userInfo[AVAudioSessionInterruptionTypeKey];
+    if (type.integerValue == AVAudioSessionInterruptionTypeBegan) {
+        [self.engine pauseForBackground];
+        [self showControlsTemporarily];
+    } else {
+        [self.engine reactivateAudio];
+    }
+}
+
+@end

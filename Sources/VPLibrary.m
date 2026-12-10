@@ -1,0 +1,367 @@
+#import "VPLibrary.h"
+#import "VPTheme.h"
+#import <AVFoundation/AVFoundation.h>
+#import <CommonCrypto/CommonDigest.h>
+
+@implementation VPVideoItem
+
+- (NSString *)subtitleText {
+    NSMutableArray<NSString *> *pieces = [NSMutableArray array];
+    if (self.duration > 0) {
+        [pieces addObject:VPClock(self.duration)];
+    }
+    NSString *size = VPFileSize(self.byteCount);
+    if (size.length > 0) {
+        [pieces addObject:size];
+    }
+    if (self.fileExtension.length > 0) {
+        [pieces addObject:[self.fileExtension uppercaseString]];
+    }
+    return [pieces componentsJoinedByString:@" · "];
+}
+
+@end
+
+@interface VPLibrary ()
+@property (nonatomic, readwrite) NSURL *folderURL;
+@property (nonatomic, readwrite) NSArray<VPVideoItem *> *items;
+@property (nonatomic, strong) NSCache<NSString *, UIImage *> *thumbCache;
+@property (nonatomic, strong) NSMutableDictionary<NSString *, NSNumber *> *durationCache;
+@property (nonatomic, strong) NSURL *thumbFolderURL;
+@property (nonatomic, strong) dispatch_queue_t workQueue;
+@end
+
+@implementation VPLibrary
+
++ (VPLibrary *)shared {
+    static VPLibrary *shared = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        shared = [[VPLibrary alloc] init];
+    });
+    return shared;
+}
+
+- (instancetype)init {
+    self = [super init];
+    if (self) {
+        _items = @[];
+        _thumbCache = [[NSCache alloc] init];
+        _thumbCache.countLimit = 120;
+        _durationCache = [NSMutableDictionary dictionary];
+        _workQueue = dispatch_queue_create("com.personal.videoplayer.library", DISPATCH_QUEUE_SERIAL);
+
+        NSFileManager *fm = [NSFileManager defaultManager];
+        NSURL *documents = [fm URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+        _folderURL = [documents URLByAppendingPathComponent:@"Videos" isDirectory:YES];
+        [fm createDirectoryAtURL:_folderURL withIntermediateDirectories:YES attributes:nil error:NULL];
+
+        NSURL *caches = [fm URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject;
+        _thumbFolderURL = [caches URLByAppendingPathComponent:@"VPLibrary/thumbs" isDirectory:YES];
+        [fm createDirectoryAtURL:_thumbFolderURL withIntermediateDirectories:YES attributes:nil error:NULL];
+
+        NSInteger savedSort = [[NSUserDefaults standardUserDefaults] integerForKey:@"vp.sortMode"];
+        _sortMode = (VPSortMode)savedSort;
+
+        [self loadDurationCache];
+        [self reload];
+    }
+    return self;
+}
+
+#pragma mark - 列表
+
+- (void)setSortMode:(VPSortMode)sortMode {
+    _sortMode = sortMode;
+    [[NSUserDefaults standardUserDefaults] setInteger:sortMode forKey:@"vp.sortMode"];
+    [self sortItems];
+}
+
+- (void)reload {
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSArray<NSURLResourceKey> *keys = @[NSURLIsRegularFileKey, NSURLFileSizeKey, NSURLContentModificationDateKey];
+    NSArray<NSURL *> *urls = [fm contentsOfDirectoryAtURL:self.folderURL
+                               includingPropertiesForKeys:keys
+                                                  options:NSDirectoryEnumerationSkipsHiddenFiles
+                                                    error:NULL];
+    NSMutableArray<VPVideoItem *> *found = [NSMutableArray array];
+    for (NSURL *url in urls) {
+        NSNumber *isRegular = nil;
+        [url getResourceValue:&isRegular forKey:NSURLIsRegularFileKey error:NULL];
+        if (!isRegular.boolValue) { continue; }
+        if ([self shouldIgnoreURL:url]) { continue; }
+
+        VPVideoItem *item = [VPVideoItem new];
+        item.url = url;
+        item.name = url.lastPathComponent.stringByDeletingPathExtension;
+        item.fileExtension = url.pathExtension;
+        NSNumber *size = nil;
+        [url getResourceValue:&size forKey:NSURLFileSizeKey error:NULL];
+        item.byteCount = size.longLongValue;
+        NSDate *modified = nil;
+        [url getResourceValue:&modified forKey:NSURLContentModificationDateKey error:NULL];
+        item.modifiedAt = modified;
+
+        NSNumber *cached = self.durationCache[[self cacheKeyForURL:url]];
+        if (cached.doubleValue > 0) {
+            item.duration = cached.doubleValue;
+        } else {
+            [self probeDurationForItem:item];
+        }
+        [found addObject:item];
+    }
+    self.items = found;
+    [self sortItems];
+}
+
+- (BOOL)shouldIgnoreURL:(NSURL *)url {
+    return url.pathExtension.length == 0;
+}
+
+- (void)sortItems {
+    NSArray<VPVideoItem *> *sorted = [self.items sortedArrayUsingComparator:^NSComparisonResult(VPVideoItem *a, VPVideoItem *b) {
+        switch (self.sortMode) {
+            case VPSortModeName:
+                return [a.name localizedStandardCompare:b.name];
+            case VPSortModeDuration:
+                return a.duration > b.duration ? NSOrderedAscending : (a.duration < b.duration ? NSOrderedDescending : NSOrderedSame);
+            case VPSortModeSize:
+                return a.byteCount > b.byteCount ? NSOrderedAscending : (a.byteCount < b.byteCount ? NSOrderedDescending : NSOrderedSame);
+            case VPSortModeRecent:
+            default: {
+                NSDate *da = a.modifiedAt ?: [NSDate distantPast];
+                NSDate *db = b.modifiedAt ?: [NSDate distantPast];
+                return [db compare:da];
+            }
+        }
+    }];
+    self.items = sorted;
+}
+
+- (VPVideoItem *)itemWithURL:(NSURL *)url {
+    NSURL *target = url.URLByStandardizingPath;
+    for (VPVideoItem *item in self.items) {
+        if ([item.url.URLByStandardizingPath.path isEqualToString:target.path]) {
+            return item;
+        }
+    }
+    return nil;
+}
+
+- (VPVideoItem *)itemAfter:(VPVideoItem *)item {
+    if (self.items.count == 0) { return nil; }
+    NSUInteger index = [self.items indexOfObject:item];
+    if (index == NSNotFound) { return self.items.firstObject; }
+    return self.items[(index + 1) % self.items.count];
+}
+
+#pragma mark - 时长
+
+- (void)probeDurationForItem:(VPVideoItem *)item {
+    AVURLAsset *asset = [AVURLAsset URLAssetWithURL:item.url options:nil];
+    __weak typeof(self) weakSelf = self;
+    [asset loadValuesAsynchronouslyForKeys:@[@"duration"] completionHandler:^{
+        NSError *error = nil;
+        AVKeyValueStatus status = [asset statusOfValueForKey:@"duration" error:&error];
+        if (status != AVKeyValueStatusLoaded) { return; }
+        double seconds = CMTimeGetSeconds(asset.duration);
+        if (!isfinite(seconds) || seconds <= 0) { return; }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            item.duration = seconds;
+            weakSelf.durationCache[[weakSelf cacheKeyForURL:item.url]] = @(seconds);
+            [weakSelf saveDurationCache];
+            [[NSNotificationCenter defaultCenter] postNotificationName:@"VPLibraryItemUpdated" object:item];
+        });
+    }];
+}
+
+- (NSString *)cacheKeyForURL:(NSURL *)url {
+    NSNumber *size = nil;
+    NSDate *date = nil;
+    [url getResourceValue:&size forKey:NSURLFileSizeKey error:NULL];
+    [url getResourceValue:&date forKey:NSURLContentModificationDateKey error:NULL];
+    return [NSString stringWithFormat:@"%@|%lld|%.0f", url.lastPathComponent, size.longLongValue, date.timeIntervalSince1970];
+}
+
+- (NSURL *)durationCacheURL {
+    NSURL *caches = [[NSFileManager defaultManager] URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject;
+    return [[caches URLByAppendingPathComponent:@"VPLibrary" isDirectory:YES] URLByAppendingPathComponent:@"durations.plist"];
+}
+
+- (void)loadDurationCache {
+    NSDictionary *dict = [NSDictionary dictionaryWithContentsOfURL:[self durationCacheURL]];
+    if (dict) { [self.durationCache addEntriesFromDictionary:dict]; }
+}
+
+- (void)saveDurationCache {
+    dispatch_async(self.workQueue, ^{
+        NSDictionary *snapshot = [self.durationCache copy];
+        [snapshot writeToURL:[self durationCacheURL] atomically:YES];
+    });
+}
+
+#pragma mark - 导入 / 删除
+
+- (void)importURLs:(NSArray<NSURL *> *)urls moveFile:(BOOL)move completion:(void (^)(NSArray<VPVideoItem *> *))completion {
+    if (urls.count == 0) {
+        if (completion) { completion(@[]); }
+        return;
+    }
+    dispatch_async(self.workQueue, ^{
+        NSMutableArray<NSURL *> *copied = [NSMutableArray array];
+        NSFileManager *fm = [NSFileManager defaultManager];
+        for (NSURL *source in urls) {
+            BOOL scoped = [source startAccessingSecurityScopedResource];
+            NSURL *destination = [self uniqueDestinationForName:source.lastPathComponent];
+            NSError *error = nil;
+            BOOL ok = NO;
+            if (move) {
+                ok = [fm moveItemAtURL:source toURL:destination error:&error];
+            }
+            if (!ok) {
+                error = nil;
+                ok = [fm copyItemAtURL:source toURL:destination error:&error];
+            }
+            if (scoped) { [source stopAccessingSecurityScopedResource]; }
+            if (ok) {
+                [copied addObject:destination];
+            }
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self reload];
+            NSMutableArray<VPVideoItem *> *added = [NSMutableArray array];
+            for (NSURL *url in copied) {
+                VPVideoItem *item = [self itemWithURL:url];
+                if (item) { [added addObject:item]; }
+            }
+            if (completion) { completion(added); }
+        });
+    });
+}
+
+- (NSURL *)uniqueDestinationForName:(NSString *)name {
+    NSString *clean = name.length > 0 ? name : @"video";
+    NSString *base = clean.stringByDeletingPathExtension;
+    NSString *ext = clean.pathExtension;
+    NSURL *destination = [self.folderURL URLByAppendingPathComponent:clean];
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSInteger index = 2;
+    while ([fm fileExistsAtPath:destination.path]) {
+        NSString *next = ext.length > 0
+            ? [NSString stringWithFormat:@"%@ %ld.%@", base, (long)index, ext]
+            : [NSString stringWithFormat:@"%@ %ld", base, (long)index];
+        destination = [self.folderURL URLByAppendingPathComponent:next];
+        index += 1;
+    }
+    return destination;
+}
+
+- (BOOL)deleteItem:(VPVideoItem *)item {
+    NSError *error = nil;
+    BOOL ok = [[NSFileManager defaultManager] removeItemAtURL:item.url error:&error];
+    if (ok) {
+        [self.thumbCache removeObjectForKey:[self thumbKeyForItem:item]];
+        [[NSFileManager defaultManager] removeItemAtURL:[self thumbURLForItem:item] error:NULL];
+        [self clearProgressForItem:item];
+        [self reload];
+    }
+    return ok;
+}
+
+#pragma mark - 缩略图
+
+- (NSString *)thumbKeyForItem:(VPVideoItem *)item {
+    NSData *data = [item.url.lastPathComponent dataUsingEncoding:NSUTF8StringEncoding];
+    unsigned char digest[CC_MD5_DIGEST_LENGTH];
+    CC_MD5(data.bytes, (CC_LONG)data.length, digest);
+    NSMutableString *hex = [NSMutableString string];
+    for (int i = 0; i < CC_MD5_DIGEST_LENGTH; i++) {
+        [hex appendFormat:@"%02x", digest[i]];
+    }
+    return hex;
+}
+
+- (NSURL *)thumbURLForItem:(VPVideoItem *)item {
+    return [self.thumbFolderURL URLByAppendingPathComponent:[self thumbKeyForItem:item] isDirectory:NO];
+}
+
+- (void)thumbnailForItem:(VPVideoItem *)item completion:(void (^)(UIImage *))completion {
+    NSString *key = [self thumbKeyForItem:item];
+    UIImage *cached = [self.thumbCache objectForKey:key];
+    if (cached) {
+        completion(cached);
+        return;
+    }
+    NSURL *thumbURL = [self thumbURLForItem:item];
+    dispatch_async(self.workQueue, ^{
+        UIImage *image = [UIImage imageWithContentsOfFile:thumbURL.path];
+        if (!image) {
+            image = [self generateThumbnailForItem:item];
+            if (image) {
+                [UIImageJPEGRepresentation(image, 0.82) writeToURL:thumbURL atomically:YES];
+            }
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (image) {
+                [self.thumbCache setObject:image forKey:key];
+                completion(image);
+            } else {
+                completion(nil);
+            }
+        });
+    });
+}
+
+- (nullable UIImage *)generateThumbnailForItem:(VPVideoItem *)item {
+    AVURLAsset *asset = [AVURLAsset URLAssetWithURL:item.url options:nil];
+    AVAssetImageGenerator *generator = [AVAssetImageGenerator assetImageGeneratorWithAsset:asset];
+    generator.appliesPreferredTrackTransform = YES;
+    generator.maximumSize = CGSizeMake(640, 360);
+    generator.requestedTimeToleranceBefore = CMTimeMakeWithSeconds(1.0, 600);
+    generator.requestedTimeToleranceAfter = CMTimeMakeWithSeconds(1.0, 600);
+
+    double duration = item.duration;
+    double seconds = duration > 0 ? MIN(3.0, MAX(0.2, duration * 0.1)) : 1.0;
+    CMTime time = CMTimeMakeWithSeconds(seconds, 600);
+    CGImageRef cg = NULL;
+    NSError *error = nil;
+    cg = [generator copyCGImageAtTime:time actualTime:NULL error:&error];
+    if (!cg) {
+        // 有的文件开头没有关键帧，退一步取 0 秒再试一次。
+        cg = [generator copyCGImageAtTime:kCMTimeZero actualTime:NULL error:NULL];
+    }
+    if (!cg) { return nil; }
+    UIImage *image = [UIImage imageWithCGImage:cg];
+    CGImageRelease(cg);
+    return image;
+}
+
+#pragma mark - 播放进度
+
+- (NSUserDefaults *)defaults {
+    return [NSUserDefaults standardUserDefaults];
+}
+
+- (double)progressForItem:(VPVideoItem *)item {
+    NSDictionary *store = [self.defaults dictionaryForKey:@"vp.progress"];
+    NSDictionary *entry = store[item.url.lastPathComponent];
+    return [entry[@"t"] doubleValue];
+}
+
+- (void)setProgress:(double)seconds forItem:(VPVideoItem *)item {
+    NSMutableDictionary *store = [[self.defaults dictionaryForKey:@"vp.progress"] mutableCopy] ?: [NSMutableDictionary dictionary];
+    if (seconds < 1.0 || (item.duration > 0 && seconds > item.duration - 3.0)) {
+        [store removeObjectForKey:item.url.lastPathComponent];
+    } else {
+        store[item.url.lastPathComponent] = @{@"t": @(seconds), @"d": @(item.duration), @"date": [NSDate date]};
+    }
+    [self.defaults setObject:store forKey:@"vp.progress"];
+}
+
+- (void)clearProgressForItem:(VPVideoItem *)item {
+    NSMutableDictionary *store = [[self.defaults dictionaryForKey:@"vp.progress"] mutableCopy] ?: [NSMutableDictionary dictionary];
+    [store removeObjectForKey:item.url.lastPathComponent];
+    [self.defaults setObject:store forKey:@"vp.progress"];
+}
+
+@end
