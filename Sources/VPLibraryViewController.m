@@ -3,6 +3,7 @@
 #import "VPTheme.h"
 #import "VPPlayerViewController.h"
 #import "VPSettingsViewController.h"
+#import "VPPhotoImporter.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import "VPAppDelegate.h"
 
@@ -149,8 +150,17 @@
 @property (nonatomic, strong) UITableView *tableView;
 @property (nonatomic, strong) UIView *emptyView;
 @property (nonatomic, strong) UIView *importOverlay;
+@property (nonatomic, strong) UIView *importCard;
+@property (nonatomic, strong) UILabel *importTitleLabel;
+@property (nonatomic, strong) UILabel *importDetailLabel;
+@property (nonatomic, strong) UIProgressView *importProgressView;
 @property (nonatomic, strong) UIActivityIndicatorView *importSpinner;
-@property (nonatomic, strong) UILabel *importLabel;
+@property (nonatomic, strong) UIButton *importCancelButton;
+@property (nonatomic, strong) NSLayoutConstraint *importCancelHeight;
+@property (nonatomic, strong) NSLayoutConstraint *importCancelSpacing;
+@property (nonatomic, strong, nullable) VPPhotoImporter *photoImporter;
+@property (nonatomic) BOOL importCancelling;
+@property (nonatomic) NSInteger importLoadingToken;
 @end
 
 @implementation VPLibraryViewController
@@ -221,8 +231,9 @@
                                                                action:@selector(openSettings)];
     UIBarButtonItem *add = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"plus"]
                                                            style:UIBarButtonItemStylePlain
-                                                          target:self
-                                                          action:@selector(importTapped)];
+                                                          target:nil
+                                                          action:nil];
+    add.menu = [self importMenu];
     UIBarButtonItem *sort = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"arrow.up.arrow.down"]
                                                              style:UIBarButtonItemStylePlain
                                                             target:self
@@ -279,7 +290,7 @@
 
     UILabel *detail = [[UILabel alloc] init];
     detail.translatesAutoresizingMaskIntoConstraints = NO;
-    detail.text = @"点右上角 + 从「文件」导入。\n也可以在「文件」App 里把视频拖进「视频播放器」文件夹，\n或者用数据线在电脑的 Finder 里直接拖进来。";
+    detail.text = @"点右上角 + 从「相册」或「文件」导入。\n也可以把视频拖进「文件」App 里的「视频播放器」文件夹，\n或者用数据线在电脑上直接拷进来。";
     detail.font = [UIFont systemFontOfSize:13 weight:UIFontWeightRegular];
     detail.textColor = [VPTheme secondaryLabel];
     detail.numberOfLines = 0;
@@ -293,7 +304,8 @@
     importButton.backgroundColor = [UIColor whiteColor];
     importButton.layer.cornerRadius = 22;
     importButton.contentEdgeInsets = UIEdgeInsetsMake(11, 26, 11, 26);
-    [importButton addTarget:self action:@selector(importTapped) forControlEvents:UIControlEventTouchUpInside];
+    importButton.menu = [self importMenu];
+    importButton.showsMenuAsPrimaryAction = YES;
 
     UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[icon, title, detail, importButton]];
     stack.translatesAutoresizingMaskIntoConstraints = NO;
@@ -324,26 +336,66 @@
     self.importOverlay.backgroundColor = [UIColor colorWithWhite:0 alpha:0.62];
     self.importOverlay.hidden = YES;
 
-    UIView *card = [[UIView alloc] init];
-    card.translatesAutoresizingMaskIntoConstraints = NO;
-    card.backgroundColor = [VPTheme card];
-    card.layer.cornerRadius = 16;
-    card.layer.cornerCurve = kCACornerCurveContinuous;
+    self.importCard = [[UIView alloc] init];
+    self.importCard.translatesAutoresizingMaskIntoConstraints = NO;
+    self.importCard.backgroundColor = [VPTheme card];
+    self.importCard.layer.cornerRadius = 18;
+    self.importCard.layer.cornerCurve = kCACornerCurveContinuous;
+    self.importCard.layer.borderWidth = 0.5;
+    self.importCard.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.08].CGColor;
+
+    self.importTitleLabel = [[UILabel alloc] init];
+    self.importTitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    self.importTitleLabel.text = @"正在导入";
+    self.importTitleLabel.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
+    self.importTitleLabel.textColor = [UIColor whiteColor];
+    self.importTitleLabel.textAlignment = NSTextAlignmentCenter;
+
+    self.importDetailLabel = [[UILabel alloc] init];
+    self.importDetailLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    self.importDetailLabel.text = @"准备中…";
+    self.importDetailLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightRegular];
+    self.importDetailLabel.textColor = [VPTheme secondaryLabel];
+    self.importDetailLabel.textAlignment = NSTextAlignmentCenter;
+    self.importDetailLabel.numberOfLines = 2;
+    self.importDetailLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
+
+    self.importProgressView = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];
+    self.importProgressView.translatesAutoresizingMaskIntoConstraints = NO;
+    self.importProgressView.progressTintColor = [VPTheme accent];
+    self.importProgressView.trackTintColor = [UIColor colorWithWhite:1 alpha:0.16];
+    self.importProgressView.layer.cornerRadius = 2;
+    self.importProgressView.clipsToBounds = YES;
 
     self.importSpinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
     self.importSpinner.translatesAutoresizingMaskIntoConstraints = NO;
-    self.importSpinner.color = [UIColor whiteColor];
+    self.importSpinner.color = [VPTheme secondaryLabel];
+    self.importSpinner.hidesWhenStopped = NO;
+    self.importSpinner.hidden = YES;
 
-    self.importLabel = [[UILabel alloc] init];
-    self.importLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    self.importLabel.text = @"正在导入…";
-    self.importLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightMedium];
-    self.importLabel.textColor = [UIColor whiteColor];
+    self.importCancelButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    self.importCancelButton.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.importCancelButton setTitle:@"取消" forState:UIControlStateNormal];
+    self.importCancelButton.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
+    [self.importCancelButton setTitleColor:[VPTheme accent] forState:UIControlStateNormal];
+    [self.importCancelButton setTitleColor:[VPTheme tertiaryLabel] forState:UIControlStateDisabled];
+    [self.importCancelButton addTarget:self action:@selector(cancelImportTapped) forControlEvents:UIControlEventTouchUpInside];
 
-    [card addSubview:self.importSpinner];
-    [card addSubview:self.importLabel];
-    [self.importOverlay addSubview:card];
+    UIView *rule = [[UIView alloc] init];
+    rule.translatesAutoresizingMaskIntoConstraints = NO;
+    rule.backgroundColor = [VPTheme separator];
+
+    [self.importCard addSubview:self.importTitleLabel];
+    [self.importCard addSubview:self.importDetailLabel];
+    [self.importCard addSubview:self.importProgressView];
+    [self.importCard addSubview:self.importSpinner];
+    [self.importCard addSubview:rule];
+    [self.importCard addSubview:self.importCancelButton];
+    [self.importOverlay addSubview:self.importCard];
     [self.view addSubview:self.importOverlay];
+
+    self.importCancelHeight = [self.importCancelButton.heightAnchor constraintEqualToConstant:44];
+    self.importCancelSpacing = [rule.topAnchor constraintEqualToAnchor:self.importProgressView.bottomAnchor constant:26];
 
     [NSLayoutConstraint activateConstraints:@[
         [self.importOverlay.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
@@ -351,14 +403,38 @@
         [self.importOverlay.topAnchor constraintEqualToAnchor:self.view.topAnchor],
         [self.importOverlay.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
 
-        [card.centerXAnchor constraintEqualToAnchor:self.importOverlay.centerXAnchor],
-        [card.centerYAnchor constraintEqualToAnchor:self.importOverlay.centerYAnchor],
-        [self.importSpinner.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:20],
-        [self.importSpinner.centerYAnchor constraintEqualToAnchor:card.centerYAnchor],
-        [self.importLabel.leadingAnchor constraintEqualToAnchor:self.importSpinner.trailingAnchor constant:12],
-        [self.importLabel.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-20],
-        [self.importLabel.topAnchor constraintEqualToAnchor:card.topAnchor constant:18],
-        [self.importLabel.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-18]
+        [self.importCard.centerXAnchor constraintEqualToAnchor:self.importOverlay.centerXAnchor],
+        [self.importCard.centerYAnchor constraintEqualToAnchor:self.importOverlay.centerYAnchor],
+        [self.importCard.widthAnchor constraintEqualToConstant:300],
+        [self.importCard.widthAnchor constraintLessThanOrEqualToAnchor:self.view.widthAnchor constant:-48],
+
+        [self.importTitleLabel.topAnchor constraintEqualToAnchor:self.importCard.topAnchor constant:22],
+        [self.importTitleLabel.leadingAnchor constraintEqualToAnchor:self.importCard.leadingAnchor constant:20],
+        [self.importTitleLabel.trailingAnchor constraintEqualToAnchor:self.importCard.trailingAnchor constant:-20],
+
+        [self.importDetailLabel.topAnchor constraintEqualToAnchor:self.importTitleLabel.bottomAnchor constant:6],
+        [self.importDetailLabel.leadingAnchor constraintEqualToAnchor:self.importCard.leadingAnchor constant:20],
+        [self.importDetailLabel.trailingAnchor constraintEqualToAnchor:self.importCard.trailingAnchor constant:-20],
+
+        [self.importProgressView.topAnchor constraintEqualToAnchor:self.importDetailLabel.bottomAnchor constant:20],
+        [self.importProgressView.leadingAnchor constraintEqualToAnchor:self.importCard.leadingAnchor constant:20],
+        [self.importProgressView.trailingAnchor constraintEqualToAnchor:self.importCard.trailingAnchor constant:-20],
+        [self.importProgressView.heightAnchor constraintEqualToConstant:4],
+
+        [self.importSpinner.centerXAnchor constraintEqualToAnchor:self.importProgressView.centerXAnchor],
+        [self.importSpinner.centerYAnchor constraintEqualToAnchor:self.importProgressView.centerYAnchor],
+        [self.importSpinner.widthAnchor constraintEqualToConstant:20],
+        [self.importSpinner.heightAnchor constraintEqualToConstant:20],
+
+        [rule.leadingAnchor constraintEqualToAnchor:self.importCard.leadingAnchor],
+        [rule.trailingAnchor constraintEqualToAnchor:self.importCard.trailingAnchor],
+        [rule.heightAnchor constraintEqualToConstant:0.5],
+
+        [self.importCancelButton.topAnchor constraintEqualToAnchor:rule.bottomAnchor],
+        [self.importCancelButton.leadingAnchor constraintEqualToAnchor:self.importCard.leadingAnchor constant:8],
+        [self.importCancelButton.trailingAnchor constraintEqualToAnchor:self.importCard.trailingAnchor constant:-8],
+        self.importCancelHeight,
+        [self.importCard.bottomAnchor constraintEqualToAnchor:self.importCancelButton.bottomAnchor constant:6]
     ]];
 }
 
@@ -450,13 +526,124 @@
 
 #pragma mark - 导入
 
-- (void)importTapped {
+- (UIMenu *)importMenu {
+    __weak typeof(self) weakSelf = self;
+    UIAction *photos = [UIAction actionWithTitle:@"从相册导入"
+                                          image:[UIImage systemImageNamed:@"photo.on.rectangle"]
+                                     identifier:nil
+                                        handler:^(UIAction *action) {
+        [weakSelf importFromPhotos];
+    }];
+    UIAction *files = [UIAction actionWithTitle:@"从文件导入"
+                                         image:[UIImage systemImageNamed:@"folder"]
+                                    identifier:nil
+                                       handler:^(UIAction *action) {
+        [weakSelf importFromFiles];
+    }];
+    return [UIMenu menuWithTitle:@"" children:@[photos, files]];
+}
+
+- (void)importFromFiles {
     UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
                                               initForOpeningContentTypes:@[UTTypeMovie, UTTypeVideo, UTTypeData]
                                               asCopy:YES];
     picker.delegate = self;
     picker.allowsMultipleSelection = YES;
     [self presentViewController:picker animated:YES completion:nil];
+}
+
+- (void)importFromPhotos {
+    if (self.photoImporter) { return; }
+
+    VPPhotoImporter *importer = [[VPPhotoImporter alloc] init];
+    self.photoImporter = importer;
+
+    __weak typeof(self) weakSelf = self;
+    importer.progressHandler = ^(VPPhotoImportStage stage, NSInteger index, NSInteger total, double fraction, NSString *name) {
+        [weakSelf updatePhotoImportStage:stage index:index total:total fraction:fraction name:name];
+    };
+    importer.completionHandler = ^(NSArray<VPVideoItem *> *added, NSInteger failedCount, BOOL cancelled) {
+        [weakSelf finishPhotoImportWithItems:added failedCount:failedCount cancelled:cancelled];
+    };
+    [importer presentPickerFrom:self];
+}
+
+- (void)updatePhotoImportStage:(VPPhotoImportStage)stage
+                         index:(NSInteger)index
+                         total:(NSInteger)total
+                      fraction:(double)fraction
+                          name:(NSString *)name {
+    if (self.importCancelling) { return; }
+    self.importLoadingToken += 1;
+    NSInteger token = self.importLoadingToken;
+    if (self.importOverlay.hidden) {
+        [self showImportPanelTitle:@"正在导入" detail:@"" determinate:YES cancellable:YES];
+    }
+
+    self.importProgressView.hidden = NO;
+    self.importSpinner.hidden = YES;
+    [self.importSpinner stopAnimating];
+
+    NSInteger safeTotal = MAX(total, 1);
+    NSInteger position = MIN(index + 1, safeTotal);
+    NSString *counter = [NSString stringWithFormat:@"第 %ld/%ld 个", (long)position, (long)safeTotal];
+
+    if (stage == VPPhotoImportStageLoading) {
+        self.importDetailLabel.text = [NSString stringWithFormat:@"%@ · 正在读取原片", counter];
+        [self.importProgressView setProgress:(double)index / (double)safeTotal animated:YES];
+
+        // 读原片超过 2.5 秒还没动静，多半是在从 iCloud 下载，给个明确说法。
+        __weak typeof(self) weakSelf = self;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self || self.importCancelling || self.importOverlay.hidden) { return; }
+            if (self.importLoadingToken != token) { return; }
+            self.importDetailLabel.text = [NSString stringWithFormat:@"%@ · 正在从 iCloud 下载，请稍候", counter];
+        });
+    } else {
+        NSString *displayName = name.length > 0 ? name : @"视频";
+        self.importDetailLabel.text = [NSString stringWithFormat:@"%@ · %@", counter, displayName];
+        [self.importProgressView setProgress:MIN(MAX(fraction, 0), 1) animated:YES];
+    }
+}
+
+- (void)finishPhotoImportWithItems:(NSArray<VPVideoItem *> *)added
+                       failedCount:(NSInteger)failedCount
+                         cancelled:(BOOL)cancelled {
+    self.photoImporter = nil;
+    self.importCancelling = NO;
+    self.importLoadingToken += 1;
+    [self endImport];
+    [self.tableView reloadData];
+    [self updateEmptyState];
+
+    if (added.count > 0) {
+        [self.tableView scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:0]
+                              atScrollPosition:UITableViewScrollPositionTop
+                                      animated:YES];
+    }
+
+    if (failedCount > 0) {
+        NSString *message = [NSString stringWithFormat:
+                             @"%ld 个视频没能取到原片。\niCloud 里还没下载到本机的视频需要网络；相册里个别特殊格式也可能读不出来。",
+                             (long)failedCount];
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"有视频没导入成功"
+                                                                       message:message
+                                                                preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
+        [self presentViewController:alert animated:YES completion:nil];
+    } else if (added.count == 1) {
+        [self playItem:added.firstObject];
+    }
+}
+
+- (void)cancelImportTapped {
+    if (!self.photoImporter || self.importCancelling) { return; }
+    self.importCancelling = YES;
+    self.importCancelButton.enabled = NO;
+    self.importTitleLabel.text = @"正在取消";
+    self.importDetailLabel.text = @"已经导入完成的视频会保留";
+    [self.photoImporter cancel];
 }
 
 - (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
@@ -482,15 +669,40 @@
     }
 }
 
-- (void)beginImport {
+- (void)showImportPanelTitle:(NSString *)title
+                      detail:(NSString *)detail
+                 determinate:(BOOL)determinate
+                 cancellable:(BOOL)cancellable {
     self.importOverlay.hidden = NO;
-    [self.importSpinner startAnimating];
+    self.importTitleLabel.text = title;
+    self.importDetailLabel.text = detail;
+    self.importProgressView.hidden = !determinate;
+    if (determinate) {
+        [self.importProgressView setProgress:0 animated:NO];
+        [self.importSpinner stopAnimating];
+        self.importSpinner.hidden = YES;
+    } else {
+        self.importSpinner.hidden = NO;
+        [self.importSpinner startAnimating];
+    }
+    self.importCancelButton.hidden = !cancellable;
+    self.importCancelButton.enabled = YES;
+    self.importCancelHeight.constant = cancellable ? 44 : 0;
+    self.importCancelSpacing.constant = cancellable ? 20 : 4;
     [self setNavButtonsEnabled:NO];
+}
+
+- (void)beginImport {
+    [self showImportPanelTitle:@"正在导入"
+                        detail:@"正在把文件复制进 App…"
+                   determinate:NO
+                   cancellable:NO];
 }
 
 - (void)endImport {
     self.importOverlay.hidden = YES;
     [self.importSpinner stopAnimating];
+    self.importCancelling = NO;
     [self setNavButtonsEnabled:YES];
 }
 

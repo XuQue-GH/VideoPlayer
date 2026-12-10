@@ -87,7 +87,7 @@ typedef NS_ENUM(NSInteger, VPSettingsSwitch) {
         case 3:
             return @"视频保存在本机的「文件 › 我的 iPhone › 视频播放器 › Videos」里，卸载 App 会一起删掉。";
         case 4:
-            return @"全部功能离线运行：不发起网络请求，不申请本地网络权限，不接统计或崩溃上报。";
+            return @"除「从相册导入」时由系统从 iCloud 下载原片外，App 不发起任何网络请求，不上传任何内容，不申请本地网络权限，不接统计或崩溃上报。";
         default:
             return nil;
     }
@@ -147,7 +147,7 @@ typedef NS_ENUM(NSInteger, VPSettingsSwitch) {
             cell.detailTextLabel.text = @"MobileVLCKit 3.7.5";
         } else {
             cell.textLabel.text = @"网络";
-            cell.detailTextLabel.text = @"全程离线";
+            cell.detailTextLabel.text = @"仅导入时联网";
             cell.detailTextLabel.textColor = [UIColor colorWithRed:0.19 green:0.82 blue:0.35 alpha:1.0];
         }
     }

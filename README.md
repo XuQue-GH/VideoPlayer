@@ -1,19 +1,21 @@
-# 视频播放器 1.0.0
+# 视频播放器 1.0.1
 
 一个完全离线的本地视频播放器，Objective-C + UIKit 写成，播放内核用 MobileVLCKit 3.7.5。
 面向 iOS 16.0 及以上，未签名 IPA 通过 TrollStore 安装。
 
 - Bundle ID：`com.personal.videoplayer`
 - 桌面名称：视频播放器
-- 版本：1.0.0 (1)
-- 网络：不发起任何请求，不申请本地网络权限，不接统计 / 崩溃 SDK
+- 版本：1.0.1 (2)
+- 网络：除「从相册导入」时由系统从 iCloud 下载原片外，不发起任何请求、不上传内容、不申请本地网络权限、不接统计 / 崩溃 SDK
 
 ## 1.0 能做什么
 
 **视频库**
 - 读取 `Documents/Videos`，列表显示缩略图、时长、大小、格式
 - 有播放记录的条目在缩略图下方显示进度线
-- 右上角 `+` 从「文件」App 导入（可多选，支持 MKV / WebM / AVI / MP4 / MOV 等）
+- 右上角 `+` 提供两个入口：从「相册」导入、从「文件」导入（都可多选）
+- 相册导入用系统选择器（PHPicker），不需要「访问所有照片」权限；iCloud 里没下载到本机的视频会先下载，界面有逐项进度和取消按钮
+- 文件导入支持 MKV / WebM / AVI / MP4 / MOV 等
 - 支持 Files App 文件共享、Finder 数据线拖入、隔空投送到本 App
 - 排序：最近添加 / 名称 / 时长 / 大小
 - 左滑删除（二次确认），长按菜单支持「从头播放」
@@ -51,6 +53,7 @@
 Sources/
   VPAppDelegate.h/m          App 生命周期、外部文件打开
   VPLibrary.h/m              视频库、缩略图缓存、播放进度
+  VPPhotoImporter.h/m        相册导入：PHPicker、iCloud 取原片、分块拷贝与取消
   VPPlayerEngine.h/m         VLC 封装：状态机、seek、轨道、适配
   VPPlayerPieces.h/m         进度条、预览帧生成、HUD
   VPPlayerViewController.h/m 全屏播放页
@@ -75,7 +78,7 @@ build.sh                     交叉编译脚本
 VLC_FRAMEWORK=/opt/vlc/MobileVLCKit.framework SDK=/path/to/iPhoneOS16.5.sdk bash build.sh
 ```
 
-输出 `视频播放器-1.0.0.ipa`（未签名）。TrollStore 直接安装即可。
+输出 `视频播放器-1.0.1.ipa`（未签名）。TrollStore 直接安装即可。
 
 ## 1.0 没做
 
@@ -87,3 +90,4 @@ VLC_FRAMEWORK=/opt/vlc/MobileVLCKit.framework SDK=/path/to/iPhoneOS16.5.sdk bash
 ## 版本记录
 
 - 1.0.0 (1) 首个版本：视频库、播放、手势、续播、音轨字幕、设置
+- 1.0.1 (2) 新增「从相册导入」：系统选择器免相册权限、iCloud 原片自动下载、逐项进度与取消；导入失败会说明原因

@@ -9,8 +9,8 @@ TOOLCHAIN="${TOOLCHAIN:-/opt/swift58/usr/bin}"
 VLC_FRAMEWORK="${VLC_FRAMEWORK:-/opt/vlc/MobileVLCKit.framework}"
 APP_NAME="VideoPlayer"
 DISPLAY_NAME="视频播放器"
-VERSION="1.0.0"
-BUILD_NUMBER="1"
+VERSION="1.0.1"
+BUILD_NUMBER="2"
 
 BUILD_DIR="$ROOT/build"
 OBJ_DIR="$BUILD_DIR/obj"
@@ -59,6 +59,8 @@ echo "==> 链接"
   -framework CoreMedia \
   -framework MediaPlayer \
   -framework UniformTypeIdentifiers \
+  -framework PhotosUI \
+  -framework Photos \
   -framework MobileVLCKit \
   -F "$(dirname "$VLC_FRAMEWORK")" \
   -rpath @executable_path/Frameworks
