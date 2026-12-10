@@ -21,6 +21,12 @@
     explain.textColor = [VPTheme secondaryLabel];
     explain.numberOfLines = 0;
 
+    UILabel *hangLabel = [[UILabel alloc] init];
+    hangLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    hangLabel.text = [NSString stringWithFormat:@"最近一次主线程卡死：%@", VPLogLastHangText()];
+    hangLabel.font = [UIFont monospacedDigitSystemFontOfSize:12 weight:UIFontWeightRegular];
+    hangLabel.textColor = [VPTheme tertiaryLabel];
+
     UIButton *copyButton = [self filledButtonWithTitle:@"复制全部日志" color:[VPTheme accent]];
     [copyButton addTarget:self action:@selector(copyTapped) forControlEvents:UIControlEventTouchUpInside];
 
@@ -53,6 +59,7 @@
     self.summaryLabel.textAlignment = NSTextAlignmentCenter;
 
     [self.view addSubview:explain];
+    [self.view addSubview:hangLabel];
     [self.view addSubview:copyButton];
     [self.view addSubview:exportButton];
     [self.view addSubview:clearButton];
@@ -65,7 +72,11 @@
         [explain.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:20],
         [explain.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-20],
 
-        [copyButton.topAnchor constraintEqualToAnchor:explain.bottomAnchor constant:16],
+        [hangLabel.topAnchor constraintEqualToAnchor:explain.bottomAnchor constant:10],
+        [hangLabel.leadingAnchor constraintEqualToAnchor:explain.leadingAnchor],
+        [hangLabel.trailingAnchor constraintEqualToAnchor:explain.trailingAnchor],
+
+        [copyButton.topAnchor constraintEqualToAnchor:hangLabel.bottomAnchor constant:16],
         [copyButton.leadingAnchor constraintEqualToAnchor:explain.leadingAnchor],
         [copyButton.trailingAnchor constraintEqualToAnchor:explain.trailingAnchor],
         [copyButton.heightAnchor constraintEqualToConstant:50],

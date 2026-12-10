@@ -202,6 +202,7 @@
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
+    VPLogSetContext(@"视频库");
     [self.navigationController setNavigationBarHidden:NO animated:animated];
     [[VPLibrary shared] reload];
     [self.tableView reloadData];

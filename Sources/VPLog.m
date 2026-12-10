@@ -8,6 +8,9 @@
 #import <unistd.h>
 #import <signal.h>
 #import <string.h>
+#import <pthread.h>
+#import <mach/mach.h>
+#import <stdatomic.h>
 
 static int gLogFD = -1;
 static unsigned long long gLogSize = 0;
@@ -15,6 +18,10 @@ static NSString *gLogPath = nil;
 static NSString *gLogPreviousPath = nil;
 static const unsigned long long kVPLogRotateSize = 1024 * 1024;      // 启动时超过 1 MB 就轮转
 static const unsigned long long kVPLogHardLimit = 4 * 1024 * 1024;    // 单次运行硬上限
+static pthread_mutex_t gLogLock = PTHREAD_MUTEX_INITIALIZER;
+static NSString *gContext = nil;
+static pthread_mutex_t gContextLock = PTHREAD_MUTEX_INITIALIZER;
+static _Atomic(int64_t) gLastMainTick = 0;
 
 #pragma mark - 底层
 
@@ -53,6 +60,40 @@ static NSString *VPFreeDisk(void) {
     return [NSString stringWithFormat:@"%.1f GB", bytes / 1024.0 / 1024.0 / 1024.0];
 }
 
+static double VPMemoryMB(void);
+
+double VPLogMemoryMB(void) {
+    return VPMemoryMB();
+}
+
+static double VPMemoryMB(void) {
+    struct mach_task_basic_info info;
+    mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
+    if (task_info(mach_task_self(), MACH_TASK_BASIC_INFO, (task_info_t)&info, &count) != KERN_SUCCESS) {
+        return 0;
+    }
+    return info.resident_size / 1024.0 / 1024.0;
+}
+
+static int64_t VPNowMilliseconds(void) {
+    struct timeval now;
+    gettimeofday(&now, NULL);
+    return (int64_t)now.tv_sec * 1000 + now.tv_usec / 1000;
+}
+
+static NSString *VPContextSnapshot(void) {
+    pthread_mutex_lock(&gContextLock);
+    NSString *copy = [gContext copy];
+    pthread_mutex_unlock(&gContextLock);
+    return copy;
+}
+
+void VPLogSetContext(NSString *text) {
+    pthread_mutex_lock(&gContextLock);
+    gContext = [text copy];
+    pthread_mutex_unlock(&gContextLock);
+}
+
 static NSString *VPHumanSize(unsigned long long bytes) {
     if (bytes >= 1024ULL * 1024ULL) {
         return [NSString stringWithFormat:@"%.1f MB", bytes / 1024.0 / 1024.0];
@@ -67,8 +108,10 @@ static NSString *VPHumanSize(unsigned long long bytes) {
 
 static void VPHandleException(NSException *exception) {
     NSString *stack = [[exception callStackSymbols] componentsJoinedByString:@" <- "];
-    if (stack.length > 1800) { stack = [stack substringToIndex:1800]; }
-    VPLogLine(@"Crash", @"未捕获异常 %@: %@ | %@", exception.name ?: @"?", exception.reason ?: @"?", stack);
+    if (stack.length > 2400) { stack = [stack substringToIndex:2400]; }
+    VPLogLine(@"Crash", @"未捕获异常 %@: %@ | 线程 %@ | %@",
+              exception.name ?: @"?", exception.reason ?: @"?",
+              [NSThread currentThread].name ?: @"main", stack);
     VPLogFlush();
 }
 
@@ -93,6 +136,56 @@ static void VPInstallCrashHandlers(void) {
     for (size_t i = 0; i < sizeof(signals) / sizeof(signals[0]); i++) {
         signal(signals[i], VPSignalHandler);
     }
+}
+
+#pragma mark - 看门狗
+
+void VPLogStartWatchdog(void) {
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        atomic_store(&gLastMainTick, VPNowMilliseconds());
+
+        static dispatch_source_t timer = nil;
+        dispatch_queue_t queue = dispatch_queue_create("com.personal.videoplayer.watchdog", DISPATCH_QUEUE_SERIAL);
+        timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, queue);
+        dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, 0), NSEC_PER_SEC, 100 * NSEC_PER_MSEC);
+        dispatch_source_set_event_handler(timer, ^{
+            int64_t now = VPNowMilliseconds();
+            dispatch_async(dispatch_get_main_queue(), ^{
+                atomic_store(&gLastMainTick, VPNowMilliseconds());
+            });
+
+            double silent = (now - atomic_load(&gLastMainTick)) / 1000.0;
+            static double reported = 0;
+            if (silent < 3.0) {
+                reported = 0;
+                return;
+            }
+            if (reported > 0 && silent - reported < 3.0) { return; }
+            reported = silent;
+
+            VPLogLine(@"Hang", @"主线程无响应 %.0f 秒 | %@ | 内存 %.0f MB",
+                      silent, VPContextSnapshot() ?: @"-", VPMemoryMB());
+
+            NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+            if (silent > [defaults doubleForKey:@"vp.lastHangSeconds"]) {
+                [defaults setDouble:silent forKey:@"vp.lastHangSeconds"];
+                [defaults setObject:[NSDate date] forKey:@"vp.lastHangDate"];
+                [defaults synchronize];
+            }
+        });
+        dispatch_resume(timer);
+    });
+}
+
+NSString *VPLogLastHangText(void) {
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    double seconds = [defaults doubleForKey:@"vp.lastHangSeconds"];
+    NSDate *date = [defaults objectForKey:@"vp.lastHangDate"];
+    if (seconds < 3.0 || !date) { return @"无"; }
+    NSDateFormatter *formatter = [[NSDateFormatter alloc] init];
+    formatter.dateFormat = @"MM-dd HH:mm";
+    return [NSString stringWithFormat:@"%.0f 秒 · %@", seconds, [formatter stringFromDate:date]];
 }
 
 #pragma mark - 初始化
@@ -127,6 +220,14 @@ void VPLogSetup(void) {
         if ([defaults boolForKey:@"vp.dirtyExit"]) {
             VPLogLine(@"App", @"上次运行没有正常结束（崩溃或被强制退出）");
         }
+        double lastHang = [defaults doubleForKey:@"vp.lastHangSeconds"];
+        NSDate *lastHangDate = [defaults objectForKey:@"vp.lastHangDate"];
+        if (lastHang >= 3.0 && lastHangDate) {
+            VPLogLine(@"App", @"上次运行记录到主线程卡死 %.0f 秒（%@）", lastHang,
+                      [NSDateFormatter localizedStringFromDate:lastHangDate
+                                                     dateStyle:NSDateFormatterShortStyle
+                                                     timeStyle:NSDateFormatterShortStyle]);
+        }
         [defaults setBool:YES forKey:@"vp.dirtyExit"];
         [defaults synchronize];
 
@@ -142,6 +243,8 @@ void VPLogSetup(void) {
                   screen.scale,
                   [[NSLocale preferredLanguages] firstObject] ?: @"?",
                   VPFreeDisk());
+
+        VPLogStartWatchdog();
     });
 }
 
@@ -176,7 +279,9 @@ void VPLogLine(NSString *category, NSString *format, ...) {
 
     NSString *line = [NSString stringWithFormat:@"%s [%@] %@\n", stamp, category, message];
     const char *utf8 = line.UTF8String;
+    pthread_mutex_lock(&gLogLock);
     VPWriteBytes(utf8, strlen(utf8));
+    pthread_mutex_unlock(&gLogLock);
 
     NSLog(@"[%@] %@", category, message);
 }

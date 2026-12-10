@@ -22,6 +22,7 @@ typedef NS_ENUM(NSInteger, VPSettingsSwitch) {
 
 - (void)viewDidLoad {
     [super viewDidLoad];
+    VPLogSetContext(@"设置");
     self.title = @"设置";
     self.view.backgroundColor = [VPTheme background];
     self.tableView.backgroundColor = [VPTheme background];

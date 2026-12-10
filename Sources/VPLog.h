@@ -5,6 +5,14 @@ NS_ASSUME_NONNULL_BEGIN
 /// 极简本地日志：只写本机文件，不上传，不接入任何统计 SDK。
 /// 目的是真机出问题时，用户把日志发给开发者定位，不需要用户自己看懂。
 void VPLogSetup(void);
+/// 后台看门狗：主线程超过 3 秒没响应就往日志里写一条，被系统杀掉也留得下
+void VPLogStartWatchdog(void);
+/// 当前上下文（页面、播放状态），供看门狗报卡死时带上
+void VPLogSetContext(NSString * _Nullable text);
+/// 「12 秒 · 12-11 07:32」或「无」
+NSString *VPLogLastHangText(void);
+/// 当前进程占用（MB）
+double VPLogMemoryMB(void);
 void VPLogLine(NSString *category, NSString *format, ...) NS_FORMAT_FUNCTION(2, 3);
 void VPLogFlush(void);
 void VPLogMarkCleanExit(void);

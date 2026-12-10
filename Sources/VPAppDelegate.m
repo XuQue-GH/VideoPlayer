@@ -48,7 +48,7 @@
 }
 
 - (void)applicationDidReceiveMemoryWarning:(UIApplication *)application {
-    VPLogLine(@"App", @"收到内存警告");
+    VPLogLine(@"App", @"收到内存警告，占用 %.0f MB", VPLogMemoryMB());
 }
 
 - (UIInterfaceOrientationMask)application:(UIApplication *)application supportedInterfaceOrientationsForWindow:(UIWindow *)window {

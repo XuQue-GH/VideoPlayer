@@ -117,6 +117,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     self.preview = [[VPPreviewGenerator alloc] initWithURL:self.item.url];
     self.scrubBar.videoAspectRatio = self.preview.aspectRatio;
     [self syncPreviewGeometry];
+    VPLogSetContext([NSString stringWithFormat:@"播放 %@", self.item.name]);
     self.titleLabel.text = self.item.name;
     VPLogLine(@"PlayerUI", @"打开 %@ %.1f MB 时长 %.0f 秒 格式 %@",
               self.item.name, self.item.byteCount / 1024.0 / 1024.0, self.item.duration,
@@ -1141,6 +1142,8 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 
 - (void)engineStatusChanged {
     [self syncPreviewGeometry];
+    VPLogSetContext([NSString stringWithFormat:@"播放 %@ %.0f/%.0f 秒",
+                     self.item.name, self.engine.currentTime, self.engine.duration]);
     VPPlayerStatus status = self.engine.status;
     self.endedOverlay.hidden = !(status == VPPlayerStatusEnded && self.loopMode == VPLoopModeOff);
     self.failedOverlay.hidden = (status != VPPlayerStatusFailed);
