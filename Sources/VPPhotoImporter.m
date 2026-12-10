@@ -1,5 +1,6 @@
 #import "VPPhotoImporter.h"
 #import "VPTheme.h"
+#import "VPLog.h"
 #import <PhotosUI/PhotosUI.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <fcntl.h>
@@ -36,6 +37,7 @@ static NSString *VPImportTimestamp(void);
 
 - (void)presentPickerFrom:(UIViewController *)host {
     self.host = host;
+    VPLogLine(@"PhotoImport", @"打开相册选择器");
 
     PHPickerConfiguration *configuration = [[PHPickerConfiguration alloc] init];
     configuration.filter = [PHPickerFilter videosFilter];
@@ -53,6 +55,7 @@ static NSString *VPImportTimestamp(void);
     [picker dismissViewControllerAnimated:YES completion:^{
         __strong typeof(weakSelf) self = weakSelf;
         if (!self) { return; }
+        VPLogLine(@"PhotoImport", @"相册选中 %lu 个", (unsigned long)results.count);
         if (results.count == 0) {
             if (self.completionHandler) { self.completionHandler(@[], 0, YES); }
             return;
@@ -65,6 +68,7 @@ static NSString *VPImportTimestamp(void);
 }
 
 - (void)cancel {
+    VPLogLine(@"PhotoImport", @"用户取消导入");
     self.cancelled = YES;
     [self.currentLoad cancel];
 }
@@ -88,6 +92,8 @@ static NSString *VPImportTimestamp(void);
     }
 
     BOOL cancelled = self.cancelled;
+    VPLogLine(@"PhotoImport", @"导入结束 成功=%lu 失败=%ld 取消=%@",
+              (unsigned long)written.count, (long)failed, cancelled ? @"是" : @"否");
     dispatch_async(dispatch_get_main_queue(), ^{
         [[VPLibrary shared] reload];
         NSMutableArray<VPVideoItem *> *added = [NSMutableArray array];
@@ -105,7 +111,12 @@ static NSString *VPImportTimestamp(void);
 - (nullable NSURL *)importResult:(PHPickerResult *)result index:(NSInteger)index total:(NSInteger)total {
     NSItemProvider *provider = result.itemProvider;
     NSString *typeIdentifier = [self typeIdentifierForProvider:provider];
-    if (typeIdentifier.length == 0) { return nil; }
+    VPLogLine(@"PhotoImport", @"第 %ld/%ld 个 开始 类型=%@ 名称=%@",
+              (long)(index + 1), (long)total, typeIdentifier ?: @"无", provider.suggestedName ?: @"无");
+    if (typeIdentifier.length == 0) {
+        VPLogLine(@"PhotoImport", @"第 %ld 个 没有可用的视频类型", (long)(index + 1));
+        return nil;
+    }
 
     [self reportStage:VPPhotoImportStageLoading
                 index:index
@@ -113,6 +124,7 @@ static NSString *VPImportTimestamp(void);
              fraction:-1
                  name:provider.suggestedName ?: @""];
 
+    CFAbsoluteTime started = CFAbsoluteTimeGetCurrent();
     __block NSURL *destination = nil;
     dispatch_semaphore_t semaphore = dispatch_semaphore_create(0);
     __weak typeof(self) weakSelf = self;
@@ -120,12 +132,18 @@ static NSString *VPImportTimestamp(void);
     NSProgress *load = [provider loadFileRepresentationForTypeIdentifier:typeIdentifier
                                                        completionHandler:^(NSURL * _Nullable url, NSError * _Nullable error) {
         __strong typeof(weakSelf) self = weakSelf;
+        if (error) {
+            VPLogLine(@"PhotoImport", @"第 %ld 个 取原片失败：%@(%ld) %@",
+                      (long)(index + 1), error.domain, (long)error.code, error.localizedDescription ?: @"");
+        }
         if (self && url && !self.cancelled) {
             destination = [self copyIntoLibraryFromURL:url
                                          suggestedName:provider.suggestedName
                                                  index:index
                                                  total:total];
         }
+        VPLogLine(@"PhotoImport", @"第 %ld 个 取原片耗时 %.0f ms",
+                  (long)(index + 1), (CFAbsoluteTimeGetCurrent() - started) * 1000.0);
         dispatch_semaphore_signal(semaphore);
     }];
 
@@ -182,16 +200,21 @@ static NSString *VPImportTimestamp(void);
                              total:total
                               name:finalName];
     if (!ok || self.cancelled) {
+        VPLogLine(@"PhotoImport", @"第 %ld 个 拷贝中断 ok=%d cancelled=%d",
+                  (long)(index + 1), ok, self.cancelled);
         [fileManager removeItemAtURL:tempURL error:NULL];
         return nil;
     }
 
     NSError *moveError = nil;
     if (![fileManager moveItemAtURL:tempURL toURL:finalURL error:&moveError]) {
+        VPLogLine(@"PhotoImport", @"第 %ld 个 落盘失败：%@", (long)(index + 1), moveError.localizedDescription ?: @"?");
         [fileManager removeItemAtURL:tempURL error:NULL];
         return nil;
     }
 
+    VPLogLine(@"PhotoImport", @"第 %ld 个 写入成功 %@ %.1f MB",
+              (long)(index + 1), finalName, (double)expected / 1024.0 / 1024.0);
     [self reportStage:VPPhotoImportStageCopying
                 index:index
                 total:total

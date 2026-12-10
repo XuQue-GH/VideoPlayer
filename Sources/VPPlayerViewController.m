@@ -1,4 +1,5 @@
 #import "VPPlayerViewController.h"
+#import "VPLog.h"
 #import "VPPlayerEngine.h"
 #import "VPPlayerPieces.h"
 #import "VPTheme.h"
@@ -112,6 +113,9 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     [self.engine attachView:self.surface];
     self.preview = [[VPPreviewGenerator alloc] initWithURL:self.item.url];
     self.titleLabel.text = self.item.name;
+    VPLogLine(@"PlayerUI", @"打开 %@ %.1f MB 时长 %.0f 秒 格式 %@",
+              self.item.name, self.item.byteCount / 1024.0 / 1024.0, self.item.duration,
+              self.item.fileExtension.uppercaseString ?: @"?");
     [self refreshAllControls];
 }
 
@@ -134,6 +138,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     [super viewWillDisappear:animated];
     // 弹字幕选择器、文件选择器也会走这里，不能顺手把播放停掉。
     if (self.isBeingDismissed || self.navigationController.isBeingDismissed) {
+        VPLogLine(@"PlayerUI", @"关闭播放页 %@", self.item.name);
         [self saveProgress];
         [self.engine stop];
         [UIApplication sharedApplication].idleTimerDisabled = NO;
@@ -692,6 +697,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     if (doubleTapSetting && !doubleTapSetting.boolValue) { return; }
     CGPoint point = [gesture locationInView:self.gestureLayer];
     double delta = point.x < CGRectGetMidX(self.gestureLayer.bounds) ? -10 : 10;
+    VPLogLine(@"PlayerUI", @"双击跳转 %.0f 秒", delta);
     [self.engine skip:delta];
     [self flashIcon:(delta < 0 ? @"gobackward.10" : @"goforward.10")
                text:(delta < 0 ? @"−10 秒" : @"+10 秒")];
@@ -795,12 +801,14 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 #pragma mark - 播放控制动作
 
 - (void)closeTapped {
+    VPLogLine(@"PlayerUI", @"点关闭");
     [self saveProgress];
     [self dismissViewControllerAnimated:YES completion:nil];
 }
 
 - (void)lockTapped {
     self.locked = !self.locked;
+    VPLogLine(@"PlayerUI", @"锁定 = %@", self.locked ? @"是" : @"否");
     if (self.locked) {
         self.controlsVisible = NO;
         [self cancelHide];
@@ -850,6 +858,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 
 - (void)speedTapped {
     [self.engine cycleSpeed];
+    VPLogLine(@"PlayerUI", @"倍速 = %.2fx", self.engine.speed);
     [[NSUserDefaults standardUserDefaults] setDouble:self.engine.speed forKey:@"vp.speed"];
     [self refreshUtilityButtons];
     [self flashIcon:@"speedometer" text:[self speedText]];

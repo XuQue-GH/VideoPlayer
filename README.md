@@ -1,11 +1,11 @@
-# 视频播放器 1.0.1
+# 视频播放器 1.0.2
 
 一个完全离线的本地视频播放器，Objective-C + UIKit 写成，播放内核用 MobileVLCKit 3.7.5。
 面向 iOS 16.0 及以上，未签名 IPA 通过 TrollStore 安装。
 
 - Bundle ID：`com.personal.videoplayer`
 - 桌面名称：视频播放器
-- 版本：1.0.1 (2)
+- 版本：1.0.2 (3)
 - 网络：除「从相册导入」时由系统从 iCloud 下载原片外，不发起任何请求、不上传内容、不申请本地网络权限、不接统计 / 崩溃 SDK
 
 ## 1.0 能做什么
@@ -34,7 +34,13 @@
 **设置**
 - 继续播放、自动播放下一集、默认画面、三个手势开关
 - 视频占用统计、清空播放记录
+- 诊断日志：一键复制 / 导出 / 清空，出问题时把内容发给开发者
 - 版本 / 引擎 / 离线说明
+
+**诊断日志（给开发者看的）**
+- 记录启动环境、导入每一步、播放状态机、错误与崩溃
+- 只写本机 `Library/VPLogs`，不进 iCloud 备份、不上传
+- 单文件超过 1 MB 启动时轮转，保留最近两份
 
 ## HIG 落地要点
 
@@ -59,6 +65,8 @@ Sources/
   VPPlayerViewController.h/m 全屏播放页
   VPLibraryViewController.h/m视频列表页
   VPSettingsViewController.h/m 设置页
+  VPLog.h/m                  本地诊断日志（文件、轮转、崩溃标记）
+  VPDiagnosticsViewController.h/m 日志查看与导出
   VPTheme.h/m                颜色、字号、时间格式化
 Resources/
   Info.plist
@@ -78,7 +86,7 @@ build.sh                     交叉编译脚本
 VLC_FRAMEWORK=/opt/vlc/MobileVLCKit.framework SDK=/path/to/iPhoneOS16.5.sdk bash build.sh
 ```
 
-输出 `视频播放器-1.0.1.ipa`（未签名）。TrollStore 直接安装即可。
+输出 `视频播放器-1.0.2.ipa`（未签名）。TrollStore 直接安装即可。
 
 ## 1.0 没做
 
@@ -91,3 +99,4 @@ VLC_FRAMEWORK=/opt/vlc/MobileVLCKit.framework SDK=/path/to/iPhoneOS16.5.sdk bash
 
 - 1.0.0 (1) 首个版本：视频库、播放、手势、续播、音轨字幕、设置
 - 1.0.1 (2) 新增「从相册导入」：系统选择器免相册权限、iCloud 原片自动下载、逐项进度与取消；导入失败会说明原因
+- 1.0.2 (3) 新增诊断日志：启动环境、相册/文件导入每一步、播放状态与错误、崩溃标记；设置里可复制或导出

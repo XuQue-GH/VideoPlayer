@@ -1,5 +1,6 @@
 #import "VPLibrary.h"
 #import "VPTheme.h"
+#import "VPLog.h"
 #import <AVFoundation/AVFoundation.h>
 #import <CommonCrypto/CommonDigest.h>
 
@@ -112,6 +113,7 @@
     }
     self.items = found;
     [self sortItems];
+    VPLogLine(@"Library", @"扫描完成 %lu 个视频", (unsigned long)found.count);
 }
 
 - (BOOL)shouldIgnoreURL:(NSURL *)url {
@@ -163,7 +165,11 @@
     [asset loadValuesAsynchronouslyForKeys:@[@"duration"] completionHandler:^{
         NSError *error = nil;
         AVKeyValueStatus status = [asset statusOfValueForKey:@"duration" error:&error];
-        if (status != AVKeyValueStatusLoaded) { return; }
+        if (status != AVKeyValueStatusLoaded) {
+            VPLogLine(@"Library", @"读时长失败 %@：%@", item.url.lastPathComponent,
+                      error.localizedDescription ?: @"未知错误");
+            return;
+        }
         double seconds = CMTimeGetSeconds(asset.duration);
         if (!isfinite(seconds) || seconds <= 0) { return; }
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -225,8 +231,14 @@
             if (scoped) { [source stopAccessingSecurityScopedResource]; }
             if (ok) {
                 [copied addObject:destination];
+                VPLogLine(@"Import", @"文件导入 %@ 成功 %.1f MB", destination.lastPathComponent,
+                          [[[NSFileManager defaultManager] attributesOfItemAtPath:destination.path error:NULL][NSFileSize] doubleValue] / 1024.0 / 1024.0);
+            } else {
+                VPLogLine(@"Import", @"文件导入 %@ 失败：%@", source.lastPathComponent,
+                          error.localizedDescription ?: @"未知错误");
             }
         }
+        VPLogLine(@"Import", @"文件导入结束，成功 %lu / %lu", (unsigned long)copied.count, (unsigned long)urls.count);
         dispatch_async(dispatch_get_main_queue(), ^{
             [self reload];
             NSMutableArray<VPVideoItem *> *added = [NSMutableArray array];
@@ -259,6 +271,8 @@
 - (BOOL)deleteItem:(VPVideoItem *)item {
     NSError *error = nil;
     BOOL ok = [[NSFileManager defaultManager] removeItemAtURL:item.url error:&error];
+    VPLogLine(@"Library", @"删除 %@ %@%@", item.name, ok ? @"成功" : @"失败",
+              ok ? @"" : [NSString stringWithFormat:@"：%@", error.localizedDescription ?: @"?"]);
     if (ok) {
         [self.thumbCache removeObjectForKey:[self thumbKeyForItem:item]];
         [[NSFileManager defaultManager] removeItemAtURL:[self thumbURLForItem:item] error:NULL];

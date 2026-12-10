@@ -2,6 +2,7 @@
 #import "VPLibraryViewController.h"
 #import "VPLibrary.h"
 #import "VPTheme.h"
+#import "VPLog.h"
 
 @implementation VPAppDelegate
 
@@ -15,6 +16,8 @@
 }
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
+    VPLogSetup();
+    VPLogLine(@"App", @"启动完成，进入视频库");
     self.window = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
     self.window.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     self.window.tintColor = [VPTheme accent];
@@ -32,6 +35,22 @@
     return YES;
 }
 
+- (void)applicationDidEnterBackground:(UIApplication *)application {
+    VPLogLine(@"App", @"进入后台");
+    VPLogMarkCleanExit();
+    VPLogFlush();
+}
+
+- (void)applicationWillTerminate:(UIApplication *)application {
+    VPLogLine(@"App", @"正常退出");
+    VPLogMarkCleanExit();
+    VPLogFlush();
+}
+
+- (void)applicationDidReceiveMemoryWarning:(UIApplication *)application {
+    VPLogLine(@"App", @"收到内存警告");
+}
+
 - (UIInterfaceOrientationMask)application:(UIApplication *)application supportedInterfaceOrientationsForWindow:(UIWindow *)window {
     return UIInterfaceOrientationMaskAllButUpsideDown;
 }
@@ -40,6 +59,7 @@
 
 - (BOOL)application:(UIApplication *)app openURL:(NSURL *)url options:(NSDictionary<UIApplicationOpenURLOptionsKey, id> *)options {
     if (url.isFileURL) {
+        VPLogLine(@"App", @"外部文件打开：%@", url.lastPathComponent);
         [[VPAppDelegate pendingOpenURLs] addObject:url];
         [[NSNotificationCenter defaultCenter] postNotificationName:@"VPImportExternalFiles" object:@[url]];
         return YES;

@@ -4,6 +4,7 @@
 #import "VPPlayerViewController.h"
 #import "VPSettingsViewController.h"
 #import "VPPhotoImporter.h"
+#import "VPLog.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import "VPAppDelegate.h"
 
@@ -460,7 +461,9 @@
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
-    [self playItem:[VPLibrary shared].items[indexPath.row]];
+    VPVideoItem *item = [VPLibrary shared].items[indexPath.row];
+    VPLogLine(@"LibraryUI", @"点开列表项 %@", item.name);
+    [self playItem:item];
 }
 
 - (UISwipeActionsConfiguration *)tableView:(UITableView *)tableView trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath {
@@ -498,6 +501,7 @@
                                                                    message:[NSString stringWithFormat:@"「%@」会从本机彻底删除，不能恢复。", item.name]
                                                             preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"删除" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+        VPLogLine(@"LibraryUI", @"确认删除 %@", item.name);
         BOOL ok = [[VPLibrary shared] deleteItem:item];
         [self.tableView reloadData];
         [self updateEmptyState];
@@ -532,12 +536,14 @@
                                           image:[UIImage systemImageNamed:@"photo.on.rectangle"]
                                      identifier:nil
                                         handler:^(UIAction *action) {
+        VPLogLine(@"LibraryUI", @"选择从相册导入");
         [weakSelf importFromPhotos];
     }];
     UIAction *files = [UIAction actionWithTitle:@"从文件导入"
                                          image:[UIImage systemImageNamed:@"folder"]
                                     identifier:nil
                                        handler:^(UIAction *action) {
+        VPLogLine(@"LibraryUI", @"选择从文件导入");
         [weakSelf importFromFiles];
     }];
     return [UIMenu menuWithTitle:@"" children:@[photos, files]];
@@ -630,6 +636,10 @@
         UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"有视频没导入成功"
                                                                        message:message
                                                                 preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"复制日志" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            [UIPasteboard generalPasteboard].string = VPLogFullText();
+            VPLogLine(@"Log", @"导入失败弹窗里复制了日志");
+        }]];
         [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
         [self presentViewController:alert animated:YES completion:nil];
     } else if (added.count == 1) {
@@ -737,6 +747,7 @@
         NSString *title = (i == current) ? [@"✓ " stringByAppendingString:titles[i]] : titles[i];
         [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
             [VPLibrary shared].sortMode = (VPSortMode)i;
+            VPLogLine(@"LibraryUI", @"排序 = %@", titles[i]);
             [self.tableView reloadData];
         }]];
     }

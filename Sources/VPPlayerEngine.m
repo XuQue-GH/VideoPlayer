@@ -1,4 +1,5 @@
 #import "VPPlayerEngine.h"
+#import "VPLog.h"
 #import <MobileVLCKit/MobileVLCKit.h>
 #import <AVFoundation/AVFoundation.h>
 
@@ -51,8 +52,21 @@
     return media;
 }
 
+static NSString *VPStatusName(VPPlayerStatus status) {
+    switch (status) {
+        case VPPlayerStatusIdle: return @"idle";
+        case VPPlayerStatusOpening: return @"opening";
+        case VPPlayerStatusPlaying: return @"playing";
+        case VPPlayerStatusPaused: return @"paused";
+        case VPPlayerStatusEnded: return @"ended";
+        case VPPlayerStatusFailed: return @"failed";
+    }
+    return @"?";
+}
+
 - (void)setStatus:(VPPlayerStatus)status {
     if (_status == status) { return; }
+    VPLogLine(@"Player", @"状态 %@ -> %@", VPStatusName(_status), VPStatusName(status));
     _status = status;
     if (self.onStatusChange) { self.onStatusChange(); }
 }
@@ -102,6 +116,7 @@
     _started = YES;
     _stopping = NO;
     _reportedEnd = NO;
+    VPLogLine(@"Player", @"开始播放 %@", _url.lastPathComponent ?: @"?");
     self.status = VPPlayerStatusOpening;
     [self activateAudio];
     [UIApplication sharedApplication].idleTimerDisabled = YES;
@@ -130,6 +145,7 @@
 }
 
 - (void)stop {
+    VPLogLine(@"Player", @"停止播放");
     _stopping = YES;
     [_timer invalidate];
     _timer = nil;
@@ -230,6 +246,7 @@
 }
 
 - (void)applySeekTo:(double)target {
+    VPLogLine(@"Player", @"定位到 %.1f 秒", target);
     _player.time = [VLCTime timeWithInt:(int)llround(target * 1000.0)];
     _lastPosition = self.duration > 0 ? MIN(MAX(target / self.duration, 0), 1) : 0;
 }
@@ -310,8 +327,15 @@
 
 - (void)activateAudio {
     AVAudioSession *session = [AVAudioSession sharedInstance];
-    [session setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeMoviePlayback options:0 error:NULL];
-    [session setActive:YES error:NULL];
+    NSError *categoryError = nil;
+    NSError *activeError = nil;
+    [session setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeMoviePlayback options:0 error:&categoryError];
+    [session setActive:YES error:&activeError];
+    if (categoryError || activeError) {
+        VPLogLine(@"Player", @"音频会话异常 category=%@ active=%@",
+                  categoryError.localizedDescription ?: @"ok",
+                  activeError.localizedDescription ?: @"ok");
+    }
 }
 
 - (void)deactivateAudio {
@@ -429,6 +453,7 @@
 
 - (void)finish {
     if (_stopping || _reportedEnd) { return; }
+    VPLogLine(@"Player", @"播放结束 %@", _url.lastPathComponent ?: @"?");
     _reportedEnd = YES;
     self.status = VPPlayerStatusEnded;
     if (self.onEnd) { self.onEnd(); }
@@ -459,6 +484,8 @@
                 }
                 break;
             case VLCMediaPlayerStateError:
+                VPLogLine(@"Player", @"VLC 报错 文件=%@ 时长=%.1f",
+                          self->_url.lastPathComponent ?: @"?", self->_player.media.length.intValue / 1000.0);
                 self.status = VPPlayerStatusFailed;
                 break;
             default:
