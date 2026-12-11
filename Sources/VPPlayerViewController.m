@@ -891,7 +891,11 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     self.dragTargetTime = target;
     self.dragAxis = VPDragAxisHorizontal;
     [self cancelHide];
-    [self updateTimeLabelsForCurrentTime:target duration:duration];
+    if (began) {
+        // 底部时间码表示当前播放位置，拖动进度条期间保持不变；
+        // 目标时间只显示在气泡和预览小窗里，松手后再跳到目标。
+        [self updateTimeLabelsForCurrentTime:self.engine.currentTime duration:duration];
+    }
     // 只更新时间，保留上一帧画面，避免拖动过程中小窗反复闪黑
     [self.scrubBar updatePreviewTimeText:VPElapsedClock(target)];
     if (began) { [self.scrubBar updatePreviewImage:nil timeText:VPElapsedClock(target)]; }
