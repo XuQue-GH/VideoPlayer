@@ -3,6 +3,8 @@
 
 /// 双击与 ±按钮的步长。HIG 不限定具体秒数，按用户要求固定 5 秒。
 static const double kVPSeekStep = 5.0;
+static const CGFloat kVPPlayButtonDiameter = 62.0;
+static const CGFloat kVPTransportIconScale = 0.75;
 #import "VPPlayerEngine.h"
 #import "VPAVPlayerEngine.h"
 #import "VPPlayerPieces.h"
@@ -384,14 +386,14 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     self.playButton.translatesAutoresizingMaskIntoConstraints = NO;
     self.playButton.backgroundColor = [UIColor whiteColor];
     self.playButton.tintColor = [UIColor blackColor];
-    self.playButton.layer.cornerRadius = 31;
+    self.playButton.layer.cornerRadius = kVPPlayButtonDiameter / 2.0;
     self.playButton.layer.cornerCurve = kCACornerCurveContinuous;
     self.playButton.imageView.contentMode = UIViewContentModeScaleAspectFit;
     [self.playButton setPreferredSymbolConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:26 weight:UIFontWeightBold] forImageInState:UIControlStateNormal];
     [self.playButton addTarget:self action:@selector(playTapped) forControlEvents:UIControlEventTouchUpInside];
     [NSLayoutConstraint activateConstraints:@[
-        [self.playButton.widthAnchor constraintEqualToConstant:62],
-        [self.playButton.heightAnchor constraintEqualToConstant:62]
+        [self.playButton.widthAnchor constraintEqualToConstant:kVPPlayButtonDiameter],
+        [self.playButton.heightAnchor constraintEqualToConstant:kVPPlayButtonDiameter]
     ]];
 
     UIStackView *transport = [[UIStackView alloc] initWithArrangedSubviews:@[self.backButton, self.playButton, self.forwardButton]];
@@ -622,7 +624,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
     button.translatesAutoresizingMaskIntoConstraints = NO;
     button.tintColor = [UIColor whiteColor];
-    [button setImage:[self seekIconNamed:symbol seconds:seconds pointSize:26] forState:UIControlStateNormal];
+    [button setImage:[self seekIconNamed:symbol seconds:seconds pointSize:kVPPlayButtonDiameter * kVPTransportIconScale] forState:UIControlStateNormal];
     [NSLayoutConstraint activateConstraints:@[
         [button.widthAnchor constraintEqualToConstant:50],
         [button.heightAnchor constraintEqualToConstant:50]
