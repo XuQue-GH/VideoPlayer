@@ -4,7 +4,7 @@
 /// 双击与 ±按钮的步长。HIG 不限定具体秒数，按用户要求固定 5 秒。
 static const double kVPSeekStep = 5.0;
 /// 横向拖动灵敏度：整屏拖动对应的 seek 距离再乘这个系数。0.5 表示半速。
-static const double kVPSeekDragSensitivity = 0.5;
+static const double kVPSeekDragSensitivity = 0.25;
 static const CGFloat kVPPlayButtonDiameter = 62.0;
 static const CGFloat kVPTransportIconScale = 0.675; // 46.5pt → 41.85pt，点击区仍 50×50
 #import "VPPlayerEngine.h"
