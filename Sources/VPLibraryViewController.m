@@ -5,6 +5,7 @@
 #import "VPSettingsViewController.h"
 #import "VPPhotoImporter.h"
 #import "VPLog.h"
+#import "VPDiagnosticsViewController.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import "VPAppDelegate.h"
 
@@ -240,7 +241,13 @@
                                                              style:UIBarButtonItemStylePlain
                                                             target:self
                                                             action:@selector(sortTapped)];
-    self.navigationItem.rightBarButtonItems = @[settings, add, sort];
+    UIBarButtonItem *diagnostics = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"doc.text.magnifyingglass"]
+                                                                    style:UIBarButtonItemStylePlain
+                                                                   target:self
+                                                                   action:@selector(diagnosticsTapped)];
+    diagnostics.accessibilityLabel = @"诊断日志";
+    // 数组顺序是从右往左排：诊断放在排序左边（临时入口，方便这阵子取日志）
+    self.navigationItem.rightBarButtonItems = @[settings, add, sort, diagnostics];
 }
 
 - (void)applyNavBarAppearance {
@@ -783,6 +790,11 @@
 }
 
 #pragma mark - 排序 / 设置
+
+- (void)diagnosticsTapped {
+    VPDiagnosticsViewController *diagnostics = [[VPDiagnosticsViewController alloc] initWithNibName:nil bundle:nil];
+    [self.navigationController pushViewController:diagnostics animated:YES];
+}
 
 - (void)sortTapped {
     VPSortMode current = [VPLibrary shared].sortMode;

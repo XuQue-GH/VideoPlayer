@@ -2,7 +2,6 @@
 #import "VPTheme.h"
 #import "VPLibrary.h"
 #import "VPLog.h"
-#import "VPDiagnosticsViewController.h"
 
 typedef NS_ENUM(NSInteger, VPSettingsSwitch) {
     VPSettingsSwitchResume = 100,
@@ -15,7 +14,6 @@ typedef NS_ENUM(NSInteger, VPSettingsSwitch) {
 @interface VPSettingsViewController ()
 @property (nonatomic, strong) UISegmentedControl *fitControl;
 @property (nonatomic, copy) NSString *storageText;
-@property (nonatomic, copy) NSString *diagnosticsSummary;
 @end
 
 @implementation VPSettingsViewController
@@ -37,12 +35,6 @@ typedef NS_ENUM(NSInteger, VPSettingsSwitch) {
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:close];
 
     [self loadStorageText];
-}
-
-- (void)viewWillAppear:(BOOL)animated {
-    [super viewWillAppear:animated];
-    self.diagnosticsSummary = VPLogSummaryText();
-    [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:4] withRowAnimation:UITableViewRowAnimationNone];
 }
 
 - (void)doneTapped {
@@ -67,7 +59,7 @@ typedef NS_ENUM(NSInteger, VPSettingsSwitch) {
 #pragma mark - Table
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
-    return 6;
+    return 5;
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
@@ -76,7 +68,6 @@ typedef NS_ENUM(NSInteger, VPSettingsSwitch) {
         case 1: return 1;
         case 2: return 3;
         case 3: return 2;
-        case 4: return 1;
         default: return 3;
     }
 }
@@ -87,7 +78,6 @@ typedef NS_ENUM(NSInteger, VPSettingsSwitch) {
         case 1: return @"画面";
         case 2: return @"手势";
         case 3: return @"存储";
-        case 4: return @"诊断";
         default: return @"关于";
     }
 }
@@ -99,8 +89,6 @@ typedef NS_ENUM(NSInteger, VPSettingsSwitch) {
         case 3:
             return @"视频保存在本机的「文件 › 我的 iPhone › 视频播放器 › Videos」里，卸载 App 会一起删掉。";
         case 4:
-            return @"日志只写在本机，不上传，不接统计 SDK。出问题时进去复制一份发给我即可。";
-        case 5:
             return @"除「从相册导入」时由系统从 iCloud 下载原片外，App 不发起任何网络请求，不上传任何内容，不申请本地网络权限，不接统计或崩溃上报。";
         default:
             return nil;
@@ -152,11 +140,6 @@ typedef NS_ENUM(NSInteger, VPSettingsSwitch) {
             cell.selectionStyle = UITableViewCellSelectionStyleDefault;
             cell.detailTextLabel.text = @"";
         }
-    } else if (indexPath.section == 4) {
-        cell.textLabel.text = @"诊断日志";
-        cell.detailTextLabel.text = self.diagnosticsSummary ?: @"读取中…";
-        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
-        cell.selectionStyle = UITableViewCellSelectionStyleDefault;
     } else {
         if (indexPath.row == 0) {
             cell.textLabel.text = @"版本";
@@ -185,11 +168,6 @@ typedef NS_ENUM(NSInteger, VPSettingsSwitch) {
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
-    if (indexPath.section == 4) {
-        VPDiagnosticsViewController *diagnostics = [[VPDiagnosticsViewController alloc] initWithNibName:nil bundle:nil];
-        [self.navigationController pushViewController:diagnostics animated:YES];
-        return;
-    }
     if (indexPath.section == 3 && indexPath.row == 1) {
         UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"清空播放记录？"
                                                                        message:@"所有视频会回到从头开始，视频文件本身不会被删除。"
