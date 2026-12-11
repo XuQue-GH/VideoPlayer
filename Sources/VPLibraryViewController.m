@@ -5,6 +5,7 @@
 #import "VPSettingsViewController.h"
 #import "VPPhotoImporter.h"
 #import "VPLog.h"
+#import "VPDetailViewController.h"
 #import "VPDiagnosticsViewController.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import "VPAppDelegate.h"
@@ -489,12 +490,8 @@
 - (UIContextMenuConfiguration *)tableView:(UITableView *)tableView contextMenuConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath point:(CGPoint)point {
     VPVideoItem *item = [VPLibrary shared].items[indexPath.row];
     return [UIContextMenuConfiguration configurationWithIdentifier:nil previewProvider:nil actionProvider:^UIMenu *(NSArray<UIMenuElement *> *suggestedActions) {
-        UIAction *play = [UIAction actionWithTitle:@"播放" image:[UIImage systemImageNamed:@"play.fill"] identifier:nil handler:^(UIAction *action) {
-            [self playItem:item];
-        }];
-        UIAction *restart = [UIAction actionWithTitle:@"从头播放" image:[UIImage systemImageNamed:@"arrow.counterclockwise"] identifier:nil handler:^(UIAction *action) {
-            [[VPLibrary shared] clearProgressForItem:item];
-            [self playItem:item];
+        UIAction *detail = [UIAction actionWithTitle:@"详情" image:[UIImage systemImageNamed:@"info.circle"] identifier:nil handler:^(UIAction *action) {
+            [self openDetailForItem:item];
         }];
         UIAction *rename = [UIAction actionWithTitle:@"重命名" image:[UIImage systemImageNamed:@"square.and.pencil"] identifier:nil handler:^(UIAction *action) {
             [self presentRenameForItem:item];
@@ -503,8 +500,13 @@
             [self confirmDeleteItem:item completion:^(BOOL finished) {}];
         }];
         remove.attributes = UIMenuElementAttributesDestructive;
-        return [UIMenu menuWithTitle:item.name children:@[play, restart, rename, remove]];
+        return [UIMenu menuWithTitle:item.name children:@[detail, rename, remove]];
     }];
+}
+
+- (void)openDetailForItem:(VPVideoItem *)item {
+    VPDetailViewController *detail = [[VPDetailViewController alloc] initWithItem:item];
+    [self.navigationController pushViewController:detail animated:YES];
 }
 
 - (void)presentRenameForItem:(VPVideoItem *)item {
