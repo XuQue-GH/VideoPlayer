@@ -21,6 +21,8 @@
     BOOL _reportedEnd;
     BOOL _loggedVideoOut;
     BOOL _mutedBeforePause;
+    NSDate *_resumeStartedAt;
+    BOOL _loggedResumeLatency;
     __weak UIView *_drawableView;
 }
 
@@ -234,6 +236,8 @@ static NSString *VPStatusName(VPPlayerStatus status) {
     // 不能看 _player.isPlaying：VLC 的状态是异步的，快速连点时它还没翻转，
     // 第二次点击会被当成又一次暂停/又一次播放，视频要等好几轮状态切换才响应。
     // 以我们自己的 status 为准，点一下就是一次明确的意图。
+    VPLogLine(@"Player", @"切换播放：音频会话=%@",
+              [AVAudioSession sharedInstance].category ?: @"?");
     BOOL shouldPause = (self.status == VPPlayerStatusPlaying || self.status == VPPlayerStatusOpening);
     if (shouldPause) {
         // VLC 的暂停是异步的，声音往往还会再响零点几秒。
@@ -242,10 +246,30 @@ static NSString *VPStatusName(VPPlayerStatus status) {
         _player.audio.muted = YES;
         [_player pause];
         self.status = VPPlayerStatusPaused;
+        // VLC 暂停时会顺手把 iOS 音频会话关掉，恢复时再开会多花半秒到一秒。
+        // 暂停后马上把会话重新激活并保持住，恢复播放时音频输出就不用重建。
+        __weak typeof(self) weakSelf = self;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.15 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) self2 = weakSelf;
+            if (!self2 || self2.status != VPPlayerStatusPaused) { return; }
+            [self2 activateAudio];
+            VPLogLine(@"Player", @"暂停后保持音频会话=%@",
+                      [AVAudioSession sharedInstance].category ?: @"?");
+        });
     } else {
+        [self activateAudio];
         _player.audio.muted = _mutedBeforePause ?: self.muted;
         [_player play];
         self.status = VPPlayerStatusPlaying;
+        _resumeStartedAt = [NSDate date];
+        _loggedResumeLatency = NO;
+        // 轻推一下音量，促使 VLC 立刻把音频输出拉起来，而不是等下一次时钟同步
+        __weak typeof(self) weakSelf = self;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.04 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) self2 = weakSelf;
+            if (!self2 || self2.status != VPPlayerStatusPlaying) { return; }
+            self2->_player.audio.volume = self2.volume;
+        });
     }
 }
 
@@ -570,6 +594,11 @@ static NSString *VPStatusName(VPPlayerStatus status) {
 - (void)mediaPlayerTimeChanged:(NSNotification *)aNotification {
     dispatch_async(dispatch_get_main_queue(), ^{
         if (self->_timeLockUntil) { return; }
+        if (!self->_loggedResumeLatency && self->_resumeStartedAt) {
+            self->_loggedResumeLatency = YES;
+            VPLogLine(@"Player", @"恢复播放后首个时钟回调 %.2f 秒",
+                      -[self->_resumeStartedAt timeIntervalSinceNow]);
+        }
         double seconds = self->_player.time.intValue / 1000.0;
         if (isfinite(seconds) && seconds >= 0) {
             self->_currentTime = seconds;

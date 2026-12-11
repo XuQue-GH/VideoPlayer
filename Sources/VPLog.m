@@ -150,6 +150,11 @@ void VPLogStartWatchdog(void) {
         timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, queue);
         dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, 0), NSEC_PER_SEC, 100 * NSEC_PER_MSEC);
         dispatch_source_set_event_handler(timer, ^{
+            // App 在后台时主线程本来就被系统挂起，不能算成卡死，否则日志里全是几十秒的误报
+            if ([UIApplication sharedApplication].applicationState != UIApplicationStateActive) {
+                atomic_store(&gLastMainTick, VPNowMilliseconds());
+                return;
+            }
             int64_t now = VPNowMilliseconds();
             dispatch_async(dispatch_get_main_queue(), ^{
                 atomic_store(&gLastMainTick, VPNowMilliseconds());
