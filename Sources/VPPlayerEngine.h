@@ -49,7 +49,6 @@ typedef NS_ENUM(NSInteger, VPFitMode) {
 - (void)detachView;
 
 - (void)start;
-- (void)startAtTime:(double)seconds;
 - (void)stop;
 - (void)retry;
 

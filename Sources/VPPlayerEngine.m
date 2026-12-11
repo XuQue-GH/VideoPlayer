@@ -170,25 +170,6 @@ static NSString *VPStatusName(VPPlayerStatus status) {
     [self startTimer];
 }
 
-- (void)startAtTime:(double)seconds {
-    [self start];
-    if (seconds < 3.0) { return; }
-    _timeLockUntil = [NSDate dateWithTimeIntervalSinceNow:1.4];
-    __weak typeof(self) weakSelf = self;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        [weakSelf applySeekTo:seconds];
-    });
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        __strong typeof(weakSelf) self = weakSelf;
-        if (!self || self->_stopping) { return; }
-        [self applySeekTo:seconds];
-        if (self->_player.isPlaying) {
-            self.status = VPPlayerStatusPlaying;
-        }
-        self->_timeLockUntil = nil;
-    });
-}
-
 - (void)stop {
     VPLogLine(@"Player", @"停止播放");
     _stopping = YES;

@@ -50,11 +50,6 @@ typedef NS_ENUM(NSInteger, VPSortMode) {
 
 - (nullable VPVideoItem *)itemWithURL:(NSURL *)url;
 
-/// 播放进度（秒）。没有记录返回 0。
-- (double)progressForItem:(VPVideoItem *)item;
-- (void)setProgress:(double)seconds forItem:(VPVideoItem *)item;
-- (void)clearProgressForItem:(VPVideoItem *)item;
-
 @end
 
 NS_ASSUME_NONNULL_END

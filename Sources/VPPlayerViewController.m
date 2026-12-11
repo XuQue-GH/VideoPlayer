@@ -87,7 +87,6 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 @property (nonatomic) BOOL dragRejected;
 
 @property (nonatomic) VPLoopMode loopMode;
-@property (nonatomic) double lastSavedTime;
 
 @end
 
@@ -143,7 +142,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     [super viewDidAppear:animated];
     if (!self.didStartPlayback) {
         self.didStartPlayback = YES;
-        [self startEngineRestoringProgress];
+        [self startEnginePlayback];
         [self scheduleHide];
     }
     [self setNeedsStatusBarAppearanceUpdate];
@@ -160,7 +159,6 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     // 弹播放列表等也会走这里，不能顺手把播放停掉。
     if (self.isBeingDismissed || self.navigationController.isBeingDismissed) {
         VPLogLine(@"PlayerUI", @"关闭播放页 %@", self.item.name);
-        [self saveProgress];
         [self.engine stop];
         [self.preview shutdown];
         [UIApplication sharedApplication].idleTimerDisabled = NO;
@@ -872,7 +870,6 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 
 - (void)closeTapped {
     VPLogLine(@"PlayerUI", @"点关闭");
-    [self saveProgress];
     [self dismissViewControllerAnimated:YES completion:nil];
 }
 
@@ -983,7 +980,6 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 
 - (void)switchToIndex:(NSInteger)index {
     if (index == self.index || index < 0 || index >= (NSInteger)self.items.count) { return; }
-    [self saveProgress];
     self.index = index;
     [self reloadCurrentItem];
 }
@@ -991,7 +987,6 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 - (void)playNextItem {
     if (self.items.count <= 1) { return; }
     NSInteger next = (self.index + 1) % (NSInteger)self.items.count;
-    [self saveProgress];
     self.index = next;
     [self reloadCurrentItem];
 }
@@ -1034,35 +1029,16 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     [self syncPreviewGeometry];
     self.endedOverlay.hidden = YES;
     self.failedOverlay.hidden = YES;
-    [self startEngineRestoringProgress];
+    [self startEnginePlayback];
     [self refreshAllControls];
     [self showControlsTemporarily];
 }
 
-- (void)startEngineRestoringProgress {
+- (void)startEnginePlayback {
     [self.engine attachView:self.surface];
     self.didPrefetchFrames = NO;
     self.titleLabel.text = self.item.name;
-
-    double resume = 0;
-    BOOL resumeEnabled = YES;
-    NSNumber *saved = [[NSUserDefaults standardUserDefaults] objectForKey:@"vp.resumeEnabled"];
-    if (saved) { resumeEnabled = saved.boolValue; }
-    if (resumeEnabled) {
-        resume = [[VPLibrary shared] progressForItem:self.item];
-    }
-    double duration = self.item.duration;
-    if (duration > 0 && resume > duration - 3) { resume = 0; }
-
-    if (resume > 3) {
-        [self.engine startAtTime:resume];
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            [self flashIcon:@"play.circle.fill" text:[NSString stringWithFormat:@"继续播放 · %@", VPClock(resume)]];
-        });
-    } else {
-        [self.engine start];
-    }
-    self.lastSavedTime = 0;
+    [self.engine start];
     [self updateLoadingIndicator];
 }
 
@@ -1129,10 +1105,6 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     self.scrubBar.progress = duration > 0 ? MIN(MAX(current / duration, 0), 1) : 0;
     self.scrubBar.scrubEnabled = duration > 0;
 
-    if (fabs(current - self.lastSavedTime) > 5.0) {
-        self.lastSavedTime = current;
-        [self saveProgress];
-    }
 }
 
 - (void)engineDidEnd {
@@ -1156,13 +1128,6 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
             }
             break;
         }
-    }
-}
-
-- (void)saveProgress {
-    double current = self.engine.currentTime;
-    if (current > 1 && self.item) {
-        [[VPLibrary shared] setProgress:current forItem:self.item];
     }
 }
 
@@ -1360,7 +1325,6 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 
 - (void)appDidEnterBackground {
     [self.engine pauseForBackground];
-    [self saveProgress];
     [self showControlsTemporarily];
 }
 

@@ -16,8 +16,6 @@
 @property (nonatomic, strong) UIImageView *thumbnail;
 @property (nonatomic, strong) UILabel *nameLabel;
 @property (nonatomic, strong) UILabel *detailLabel;
-@property (nonatomic, strong) UIView *progressTrack;
-@property (nonatomic, strong) UIView *progressFill;
 @property (nonatomic, strong) UIImageView *placeholderIcon;
 - (void)configureWithItem:(VPVideoItem *)item;
 @end
@@ -64,19 +62,6 @@
         _detailLabel.textColor = [VPTheme secondaryLabel];
         [self.contentView addSubview:_detailLabel];
 
-        _progressTrack = [[UIView alloc] init];
-        _progressTrack.translatesAutoresizingMaskIntoConstraints = NO;
-        _progressTrack.backgroundColor = [UIColor colorWithWhite:1 alpha:0.14];
-        _progressTrack.layer.cornerRadius = 1.5;
-        _progressTrack.hidden = YES;
-        [self.contentView addSubview:_progressTrack];
-
-        _progressFill = [[UIView alloc] init];
-        _progressFill.translatesAutoresizingMaskIntoConstraints = NO;
-        _progressFill.backgroundColor = [VPTheme accent];
-        _progressFill.layer.cornerRadius = 1.5;
-        [_progressTrack addSubview:_progressFill];
-
         [NSLayoutConstraint activateConstraints:@[
             [_thumbnail.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:16],
             [_thumbnail.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor],
@@ -94,12 +79,7 @@
 
             [_detailLabel.leadingAnchor constraintEqualToAnchor:_nameLabel.leadingAnchor],
             [_detailLabel.trailingAnchor constraintEqualToAnchor:_nameLabel.trailingAnchor],
-            [_detailLabel.topAnchor constraintEqualToAnchor:_nameLabel.bottomAnchor constant:3],
-
-            [_progressTrack.leadingAnchor constraintEqualToAnchor:_nameLabel.leadingAnchor],
-            [_progressTrack.widthAnchor constraintEqualToConstant:120],
-            [_progressTrack.heightAnchor constraintEqualToConstant:3],
-            [_progressTrack.topAnchor constraintEqualToAnchor:_detailLabel.bottomAnchor constant:6]
+            [_detailLabel.topAnchor constraintEqualToAnchor:_nameLabel.bottomAnchor constant:3]
         ]];
     }
     return self;
@@ -121,28 +101,12 @@
             self.placeholderIcon.hidden = YES;
         }
     }];
-
-    double progress = [[VPLibrary shared] progressForItem:item];
-    double duration = item.duration;
-    if (progress > 1 && duration > 0) {
-        double ratio = MIN(MAX(progress / duration, 0), 1);
-        self.progressTrack.hidden = NO;
-        for (NSLayoutConstraint *constraint in self.progressFill.constraints) {
-            constraint.active = NO;
-        }
-        NSLayoutConstraint *fill = [self.progressFill.widthAnchor constraintEqualToAnchor:self.progressTrack.widthAnchor
-                                                                              multiplier:MAX(ratio, 0.02)];
-        fill.active = YES;
-    } else {
-        self.progressTrack.hidden = YES;
-    }
 }
 
 - (void)prepareForReuse {
     [super prepareForReuse];
     self.thumbnail.image = nil;
     self.placeholderIcon.hidden = NO;
-    self.progressTrack.hidden = YES;
 }
 
 @end

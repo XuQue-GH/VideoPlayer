@@ -77,21 +77,6 @@
     NSDate *created = nil;
     [self.item.url getResourceValue:&created forKey:NSURLCreationDateKey error:NULL];
 
-    double progress = [[VPLibrary shared] progressForItem:self.item];
-    NSString *watched = @"未开始";
-    NSString *left = @"—";
-    if (progress > 0.5) {
-        NSInteger percent = 0;
-        if (self.item.duration > 0) {
-            percent = (NSInteger)round(MIN(MAX(progress / self.item.duration, 0), 1) * 100);
-            left = VPClock(MAX(0, self.item.duration - progress));
-        }
-        watched = percent > 0 ? [NSString stringWithFormat:@"%@（%ld%%）", VPClock(progress), (long)percent]
-                              : VPClock(progress);
-    } else if (self.item.duration > 0) {
-        left = VPClock(self.item.duration);
-    }
-
     self.sections = @[
         @[
             @{@"t": @"文件名", @"v": fullName},
@@ -103,10 +88,6 @@
         @[
             @{@"t": @"修改时间", @"v": modified},
             @{@"t": @"添加时间", @"v": [self dateText:created]},
-        ],
-        @[
-            @{@"t": @"上次看到", @"v": watched},
-            @{@"t": @"剩余", @"v": left},
         ],
         @[
             @{@"t": @"存储位置", @"v": @"Videos 文件夹"},
@@ -221,16 +202,13 @@
     switch (section) {
         case 0: return @"文件";
         case 1: return @"时间";
-        case 2: return @"播放";
-        default: return @"位置";
+        case 2: return @"位置";
+        default: return nil;
     }
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     if (section == 2) {
-        return @"进度只记在本机；清空播放记录不会删除视频文件。";
-    }
-    if (section == 3) {
         return @"文件 App › 我的 iPhone › 视频播放器 › Videos";
     }
     return nil;

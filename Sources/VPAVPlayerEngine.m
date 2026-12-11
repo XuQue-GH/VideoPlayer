@@ -219,11 +219,6 @@
     VPLogLine(@"Player", @"开始播放(AV) rate=%.2f", _avPlayer.rate);
 }
 
-- (void)startAtTime:(double)seconds {
-    [self start];
-    if (seconds >= 3) { [self seekTo:seconds]; }
-}
-
 - (void)stop {
     _avStarted = NO;
     [_avPlayer pause];

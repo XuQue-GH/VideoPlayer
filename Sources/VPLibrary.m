@@ -312,7 +312,6 @@
     if (ok) {
         [self.thumbCache removeObjectForKey:[self thumbKeyForItem:item]];
         [[NSFileManager defaultManager] removeItemAtURL:[self thumbURLForItem:item] error:NULL];
-        [self clearProgressForItem:item];
         [self reload];
     }
     return ok;
@@ -408,14 +407,6 @@ static BOOL VPRenameFail(NSString **errorText, NSString *reason) {
     if ([fm fileExistsAtPath:oldThumbURL.path]) {
         [fm removeItemAtURL:newThumbURL error:NULL];
         [fm moveItemAtURL:oldThumbURL toURL:newThumbURL error:NULL];
-    }
-
-    // 续播进度按完整文件名存
-    NSMutableDictionary *store = [[self.defaults dictionaryForKey:@"vp.progress"] mutableCopy];
-    if (store[oldName]) {
-        store[newName] = store[oldName];
-        [store removeObjectForKey:oldName];
-        [self.defaults setObject:store forKey:@"vp.progress"];
     }
 
     VPLogLine(@"LibraryUI", @"重命名 %@ -> %@", oldName, newName);
@@ -550,34 +541,6 @@ static BOOL VPRenameFail(NSString **errorText, NSString *reason) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(8.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         [request finishWithImage:nil];
     });
-}
-
-#pragma mark - 播放进度
-
-- (NSUserDefaults *)defaults {
-    return [NSUserDefaults standardUserDefaults];
-}
-
-- (double)progressForItem:(VPVideoItem *)item {
-    NSDictionary *store = [self.defaults dictionaryForKey:@"vp.progress"];
-    NSDictionary *entry = store[item.url.lastPathComponent];
-    return [entry[@"t"] doubleValue];
-}
-
-- (void)setProgress:(double)seconds forItem:(VPVideoItem *)item {
-    NSMutableDictionary *store = [[self.defaults dictionaryForKey:@"vp.progress"] mutableCopy] ?: [NSMutableDictionary dictionary];
-    if (seconds < 1.0 || (item.duration > 0 && seconds > item.duration - 3.0)) {
-        [store removeObjectForKey:item.url.lastPathComponent];
-    } else {
-        store[item.url.lastPathComponent] = @{@"t": @(seconds), @"d": @(item.duration), @"date": [NSDate date]};
-    }
-    [self.defaults setObject:store forKey:@"vp.progress"];
-}
-
-- (void)clearProgressForItem:(VPVideoItem *)item {
-    NSMutableDictionary *store = [[self.defaults dictionaryForKey:@"vp.progress"] mutableCopy] ?: [NSMutableDictionary dictionary];
-    [store removeObjectForKey:item.url.lastPathComponent];
-    [self.defaults setObject:store forKey:@"vp.progress"];
 }
 
 @end

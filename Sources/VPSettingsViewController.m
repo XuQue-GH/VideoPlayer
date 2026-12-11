@@ -4,8 +4,7 @@
 #import "VPLog.h"
 
 typedef NS_ENUM(NSInteger, VPSettingsSwitch) {
-    VPSettingsSwitchResume = 100,
-    VPSettingsSwitchAutoNext,
+    VPSettingsSwitchAutoNext = 100,
     VPSettingsSwitchDoubleTap,
     VPSettingsSwitchLongPress
 };
@@ -63,10 +62,10 @@ typedef NS_ENUM(NSInteger, VPSettingsSwitch) {
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     switch (section) {
-        case 0: return 2;
+        case 0: return 1;
         case 1: return 1;
         case 2: return 2;
-        case 3: return 2;
+        case 3: return 1;
         default: return 3;
     }
 }
@@ -104,13 +103,8 @@ typedef NS_ENUM(NSInteger, VPSettingsSwitch) {
     cell.selectionStyle = UITableViewCellSelectionStyleNone;
 
     if (indexPath.section == 0) {
-        if (indexPath.row == 0) {
-            [self configureSwitchCell:cell title:@"继续播放" tag:VPSettingsSwitchResume
-                              key:@"vp.resumeEnabled" defaultValue:YES];
-        } else {
-            [self configureSwitchCell:cell title:@"自动播放下一集" tag:VPSettingsSwitchAutoNext
-                              key:@"vp.autoNext" defaultValue:YES];
-        }
+        [self configureSwitchCell:cell title:@"自动播放下一集" tag:VPSettingsSwitchAutoNext
+                          key:@"vp.autoNext" defaultValue:YES];
     } else if (indexPath.section == 1) {
         cell.textLabel.text = @"默认画面";
         self.fitControl = [[UISegmentedControl alloc] initWithItems:@[@"自动", @"适应", @"填充"]];
@@ -127,15 +121,8 @@ typedef NS_ENUM(NSInteger, VPSettingsSwitch) {
                               key:@"vp.longPressEnabled" defaultValue:YES];
         }
     } else if (indexPath.section == 3) {
-        if (indexPath.row == 0) {
-            cell.textLabel.text = @"视频占用";
-            cell.detailTextLabel.text = self.storageText ?: @"统计中…";
-        } else {
-            cell.textLabel.text = @"清空播放记录";
-            cell.textLabel.textColor = [VPTheme accent];
-            cell.selectionStyle = UITableViewCellSelectionStyleDefault;
-            cell.detailTextLabel.text = @"";
-        }
+        cell.textLabel.text = @"视频占用";
+        cell.detailTextLabel.text = self.storageText ?: @"统计中…";
     } else {
         if (indexPath.row == 0) {
             cell.textLabel.text = @"版本";
@@ -162,29 +149,10 @@ typedef NS_ENUM(NSInteger, VPSettingsSwitch) {
     cell.accessoryView = toggle;
 }
 
-- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
-    [tableView deselectRowAtIndexPath:indexPath animated:YES];
-    if (indexPath.section == 3 && indexPath.row == 1) {
-        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"清空播放记录？"
-                                                                       message:@"所有视频会回到从头开始，视频文件本身不会被删除。"
-                                                                preferredStyle:UIAlertControllerStyleAlert];
-        [alert addAction:[UIAlertAction actionWithTitle:@"清空" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
-            [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"vp.progress"];
-            VPLogLine(@"Settings", @"清空播放记录");
-            [self.tableView reloadData];
-        }]];
-        [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-        [self presentViewController:alert animated:YES completion:nil];
-    }
-}
-
 #pragma mark - 交互
 
 - (void)switchChanged:(UISwitch *)toggle {
     switch (toggle.tag) {
-        case VPSettingsSwitchResume:
-            [self setBoolValue:toggle.on forKey:@"vp.resumeEnabled"];
-            break;
         case VPSettingsSwitchAutoNext:
             [self setBoolValue:toggle.on forKey:@"vp.autoNext"];
             break;
