@@ -411,7 +411,8 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     ]];
 
     // 工具栏
-    self.speedButton = [self utilityButtonSymbol:nil title:@"1×" subtitle:@"倍速"];
+    self.speedButton = [self utilityButtonSymbol:nil title:@"1×" subtitle:nil];
+    [self applySpeedIcon];
     [self.speedButton addTarget:self action:@selector(speedTapped) forControlEvents:UIControlEventTouchUpInside];
     self.fitButton = [self utilityButtonSymbol:@"rectangle.arrowtriangle.2.inward" title:@"画面" subtitle:nil];
     [self.fitButton addTarget:self action:@selector(fitTapped) forControlEvents:UIControlEventTouchUpInside];
@@ -684,6 +685,17 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     }];
 }
 
+- (void)applySpeedIcon {
+    UIImage *icon = [UIImage imageNamed:@"VPSpeedIcon"];
+    if (!icon) { return; }
+    UIButtonConfiguration *config = self.speedButton.configuration;
+    if (!config) { return; }
+    config.image = [icon imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+    config.imagePlacement = NSDirectionalRectEdgeTop;
+    config.imagePadding = 3;
+    self.speedButton.configuration = config;
+}
+
 - (UIButton *)utilityButtonSymbol:(NSString * _Nullable)symbol title:(NSString *)title subtitle:(NSString *)subtitle {
     UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
     button.translatesAutoresizingMaskIntoConstraints = NO;
@@ -713,8 +725,12 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
         config.image = nil;
         config.imagePadding = 0;
     } else {
-        config.image = [UIImage systemImageNamed:symbol];
-        config.preferredSymbolConfigurationForImage = [UIImageSymbolConfiguration configurationWithPointSize:16 weight:UIFontWeightSemibold];
+        if (symbol.length > 0) {
+            config.image = [UIImage systemImageNamed:symbol];
+            config.preferredSymbolConfigurationForImage = [UIImageSymbolConfiguration configurationWithPointSize:16 weight:UIFontWeightSemibold];
+        } else {
+            config.image = nil;
+        }
         config.attributedTitle = [[NSAttributedString alloc] initWithString:title
                                                                  attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:11 weight:UIFontWeightMedium],
                                                                               NSForegroundColorAttributeName: (active ? tint : [VPTheme secondaryLabel]),
@@ -1169,7 +1185,8 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 }
 
 - (void)refreshUtilityButtons {
-    [self updateUtilityButton:self.speedButton symbol:nil title:[self speedText] subtitle:@"倍速" active:(fabs(self.engine.speed - 1.0) > 0.01)];
+    [self updateUtilityButton:self.speedButton symbol:nil title:[self speedText] subtitle:nil active:(fabs(self.engine.speed - 1.0) > 0.01)];
+    [self applySpeedIcon];
     [self updateUtilityButton:self.fitButton symbol:@"rectangle.arrowtriangle.2.inward" title:[self fitText] subtitle:nil active:(self.engine.fitMode != VPFitModeAuto)];
     [self updateUtilityButton:self.loopButton
                        symbol:(self.loopMode == VPLoopModeOne ? @"repeat.1" : @"repeat")
