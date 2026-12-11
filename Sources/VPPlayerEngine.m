@@ -20,6 +20,7 @@
     BOOL _wasPlaying;
     BOOL _reportedEnd;
     BOOL _loggedVideoOut;
+    BOOL _mutedBeforePause;
     __weak UIView *_drawableView;
 }
 
@@ -235,9 +236,14 @@ static NSString *VPStatusName(VPPlayerStatus status) {
     // 以我们自己的 status 为准，点一下就是一次明确的意图。
     BOOL shouldPause = (self.status == VPPlayerStatusPlaying || self.status == VPPlayerStatusOpening);
     if (shouldPause) {
+        // VLC 的暂停是异步的，声音往往还会再响零点几秒。
+        // 先立刻静音，再让它慢慢停，听感上就是「按下即停」。
+        _mutedBeforePause = _player.audio.muted;
+        _player.audio.muted = YES;
         [_player pause];
         self.status = VPPlayerStatusPaused;
     } else {
+        _player.audio.muted = _mutedBeforePause ?: self.muted;
         [_player play];
         self.status = VPPlayerStatusPlaying;
     }
@@ -521,7 +527,9 @@ static NSString *VPStatusName(VPPlayerStatus status) {
 
 - (void)mediaPlayerStateChanged:(NSNotification *)aNotification {
     dispatch_async(dispatch_get_main_queue(), ^{
-        switch (self->_player.state) {
+        VLCMediaPlayerState state = self->_player.state;
+        VPLogLine(@"Player", @"VLC 状态 %ld", (long)state);
+        switch (state) {
             case VLCMediaPlayerStateOpening:
             case VLCMediaPlayerStateBuffering:
                 if (self.status != VPPlayerStatusPaused) {

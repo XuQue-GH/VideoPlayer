@@ -1285,8 +1285,14 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
         case VPPlayerStatusFailed:
             symbol = @"play.fill";
             break;
+        case VPPlayerStatusPlaying:
+        case VPPlayerStatusOpening:
+            // 只认我们自己的状态。isPlaying 是 VLC 的异步属性，
+            // 刚点下去还没翻过来，图标会慢半拍甚至显示反。
+            symbol = @"pause.fill";
+            break;
         default:
-            symbol = self.engine.isPlaying ? @"pause.fill" : @"play.fill";
+            symbol = @"play.fill";
             break;
     }
     [self.playButton setImage:[UIImage systemImageNamed:symbol] forState:UIControlStateNormal];
