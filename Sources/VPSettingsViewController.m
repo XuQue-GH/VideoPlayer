@@ -7,8 +7,7 @@ typedef NS_ENUM(NSInteger, VPSettingsSwitch) {
     VPSettingsSwitchResume = 100,
     VPSettingsSwitchAutoNext,
     VPSettingsSwitchDoubleTap,
-    VPSettingsSwitchLongPress,
-    VPSettingsSwitchVerticalDrag
+    VPSettingsSwitchLongPress
 };
 
 @interface VPSettingsViewController ()
@@ -66,7 +65,7 @@ typedef NS_ENUM(NSInteger, VPSettingsSwitch) {
     switch (section) {
         case 0: return 2;
         case 1: return 1;
-        case 2: return 3;
+        case 2: return 2;
         case 3: return 2;
         default: return 3;
     }
@@ -85,7 +84,7 @@ typedef NS_ENUM(NSInteger, VPSettingsSwitch) {
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     switch (section) {
         case 2:
-            return @"单击画面显示或隐藏控件，双击左右两侧后退/前进 5 秒，长按 2 倍速，上下滑动调亮度或音量，横向拖动找进度。每个手势都有对应的屏幕按钮。";
+            return @"单击画面显示或隐藏控件，双击左右两侧后退/前进 5 秒，长按 2 倍速，横向拖动找进度。每个手势都有对应的屏幕按钮。";
         case 3:
             return @"视频保存在本机的「文件 › 我的 iPhone › 视频播放器 › Videos」里，卸载 App 会一起删掉。";
         case 4:
@@ -126,9 +125,6 @@ typedef NS_ENUM(NSInteger, VPSettingsSwitch) {
         } else if (indexPath.row == 1) {
             [self configureSwitchCell:cell title:@"长按 2 倍速" tag:VPSettingsSwitchLongPress
                               key:@"vp.longPressEnabled" defaultValue:YES];
-        } else {
-            [self configureSwitchCell:cell title:@"上下滑动调亮度/音量" tag:VPSettingsSwitchVerticalDrag
-                              key:@"vp.verticalDragEnabled" defaultValue:YES];
         }
     } else if (indexPath.section == 3) {
         if (indexPath.row == 0) {
@@ -197,9 +193,6 @@ typedef NS_ENUM(NSInteger, VPSettingsSwitch) {
             break;
         case VPSettingsSwitchLongPress:
             [self setBoolValue:toggle.on forKey:@"vp.longPressEnabled"];
-            break;
-        case VPSettingsSwitchVerticalDrag:
-            [self setBoolValue:toggle.on forKey:@"vp.verticalDragEnabled"];
             break;
         default:
             break;

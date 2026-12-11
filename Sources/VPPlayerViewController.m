@@ -18,8 +18,7 @@ typedef NS_ENUM(NSInteger, VPLoopMode) {
 
 typedef NS_ENUM(NSInteger, VPDragAxis) {
     VPDragAxisNone = 0,
-    VPDragAxisHorizontal,
-    VPDragAxisVertical
+    VPDragAxisHorizontal
 };
 
 @interface VPPlayerViewController () <UIGestureRecognizerDelegate>
@@ -71,12 +70,9 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 
 // 拖动状态
 @property (nonatomic) VPDragAxis dragAxis;
-@property (nonatomic) CGPoint dragStartPoint;
 @property (nonatomic) double dragStartTime;
 @property (nonatomic) double dragTargetTime;
-@property (nonatomic) double dragStartVolume;
-@property (nonatomic) CGFloat dragStartBrightness;
-@property (nonatomic) BOOL dragOnLeft;
+@property (nonatomic) BOOL dragRejected;
 
 @property (nonatomic) VPLoopMode loopMode;
 @property (nonatomic) double lastSavedTime;
@@ -793,19 +789,22 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 
     if (gesture.state == UIGestureRecognizerStateBegan) {
         self.dragAxis = VPDragAxisNone;
-        self.dragStartPoint = [gesture locationInView:self.gestureLayer];
         self.dragStartTime = self.engine.currentTime;
-        self.dragStartVolume = self.engine.volume;
-        self.dragStartBrightness = [UIScreen mainScreen].brightness;
-        self.dragOnLeft = self.dragStartPoint.x < size.width / 2.0;
+        self.dragRejected = NO;
     }
 
     if (gesture.state == UIGestureRecognizerStateChanged) {
         if (self.dragAxis == VPDragAxisNone) {
             if (hypot(translation.x, translation.y) < 12) { return; }
-            self.dragAxis = fabs(translation.x) > fabs(translation.y) ? VPDragAxisHorizontal : VPDragAxisVertical;
+            // 只认横向拖动；上下滑不再做任何事，直接放弃这次手势
+            if (fabs(translation.x) <= fabs(translation.y)) {
+                self.dragRejected = YES;
+                return;
+            }
+            self.dragAxis = VPDragAxisHorizontal;
             [self cancelHide];
         }
+        if (self.dragRejected) { return; }
         if (self.dragAxis == VPDragAxisHorizontal) {
             double range = MIN(MAX(self.engine.duration, 60), 480);
             double delta = (translation.x / MAX(size.width, 1)) * range;
@@ -817,18 +816,6 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
                 [self.scrubBar updatePreviewImage:image timeText:VPClock(target)];
             }];
             [self.scrubBar setProgress:(self.engine.duration > 0 ? target / self.engine.duration : 0)];
-        } else {
-            double delta = translation.y / MAX(size.height, 1);
-            if (self.dragOnLeft) {
-                CGFloat brightness = MIN(MAX(self.dragStartBrightness - delta, 0), 1);
-                [UIScreen mainScreen].brightness = brightness;
-                [self showHUDIcon:@"sun.max.fill" text:[NSString stringWithFormat:@"亮度 %d%%", (int)round(brightness * 100)]];
-            } else {
-                int volume = (int)round(MIN(MAX(self.dragStartVolume - delta * 100, 0), 100));
-                [self.engine setVolume:volume];
-                [self showHUDIcon:(volume == 0 ? @"speaker.slash.fill" : @"speaker.wave.2.fill")
-                             text:[NSString stringWithFormat:@"音量 %d%%", volume]];
-            }
         }
     }
 

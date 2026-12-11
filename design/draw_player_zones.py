@@ -63,7 +63,7 @@ def vgrad(draw, box, top_color, bottom_color):
 def screen_origin(i):
     return MARGIN + i * (PANEL_W + GAP), TOP
 
-def draw_phone(draw, ox, oy, with_video=True):
+def draw_phone(draw, ox, oy, with_video=True, show_hint=True):
     # 外框
     rounded(draw, (ox, oy, ox + PANEL_W, oy + PANEL_H), 66, fill=PANEL_BG, outline=PANEL_EDGE, width=3)
     # 屏幕
@@ -80,8 +80,9 @@ def draw_phone(draw, ox, oy, with_video=True):
         ld.ellipse((ox - 120, oy + 980, ox + 260, oy + 1360), fill=(30, 70, 90, 50))
         layer = layer.filter(ImageFilter.GaussianBlur(60))
         img.paste(Image.alpha_composite(img.convert("RGBA"), layer).convert("RGB"), (0, 0))
-        text_c(d, ox + PANEL_W / 2, oy + 760, "视频画面", font(FONT_M, 30, 2), (255, 255, 255, 60))
-        text_c(d, ox + PANEL_W / 2, oy + 806, "单击显示 / 隐藏控件", f_small, (255, 255, 255, 50))
+        if show_hint:
+            text_c(d, ox + PANEL_W / 2, oy + 760, "视频画面", font(FONT_M, 30, 2), (255, 255, 255, 60))
+            text_c(d, ox + PANEL_W / 2, oy + 806, "单击显示 / 隐藏控件", f_small, (255, 255, 255, 50))
 
 def gradient_overlay(ox, oy, box, top_a, bottom_a, color=(0, 0, 0)):
     x0, y0, x1, y1 = box
@@ -297,27 +298,12 @@ legend(d, ox, oy + PANEL_H + 40, [
 
 # ---------------- 面板 3：滑动 ----------------
 ox, oy = screen_origin(2)
-draw_phone(d, ox, oy)
+draw_phone(d, ox, oy, show_hint=False)
 draw_controls(ox, oy, faint=True)
-panel_header(d, ox, oy, 3, "滑动区域", "上下调亮度/音量，横拖找进度")
-
-# 左右半屏上下滑
-vtop, vbottom = oy + 210, oy + 990
-d.rounded_rectangle((ox + 22, vtop, ox + PANEL_W / 2 - 8, vbottom), radius=24, fill=(10, 132, 255, 38), outline=BLUE, width=2)
-d.rounded_rectangle((ox + PANEL_W / 2 + 8, vtop, ox + PANEL_W - 22, vbottom), radius=24, fill=(255, 159, 10, 38), outline=ORANGE, width=2)
-for cx, color, title, sub in [
-    (ox + PANEL_W * 0.27, BLUE, "上下滑", "调亮度"),
-    (ox + PANEL_W * 0.73, ORANGE, "上下滑", "调音量"),
-]:
-    text_c(d, cx, vtop + 58, title, font(FONT_M, 30, 2), TEXT)
-    text_c(d, cx, vtop + 100, sub, font(FONT_M, 28, 2), TEXT)
-    # 上下箭头
-    d.line([(cx, vtop + 150), (cx, vtop + 220)], fill=(255, 255, 255, 170), width=4)
-    d.polygon([(cx - 12, vtop + 158), (cx, vtop + 136), (cx + 12, vtop + 158)], fill=(255, 255, 255, 170))
-    d.polygon([(cx - 12, vtop + 212), (cx, vtop + 234), (cx + 12, vtop + 212)], fill=(255, 255, 255, 170))
+panel_header(d, ox, oy, 3, "滑动区域", "只剩横向拖动找进度")
 
 # 横拖
-hbar_top, hbar_bottom = oy + 640, oy + 900
+hbar_top, hbar_bottom = oy + 520, oy + 800
 d.rounded_rectangle((ox + 22, hbar_top, ox + PANEL_W - 22, hbar_bottom), radius=24, fill=(191, 90, 242, 38), outline=PURPLE, width=2)
 text_c(d, ox + PANEL_W / 2, hbar_top + 50, "横向拖动：找进度", font(FONT_M, 30, 2), TEXT)
 text_c(d, ox + PANEL_W / 2, hbar_top + 90, "拖动时上方弹出小窗预览目标帧", f_label, PURPLE)
@@ -342,11 +328,10 @@ d.rounded_rectangle((hud_x, hud_y, hud_x + hud_w, hud_y + 62), radius=31, fill=(
 text_c(d, ox + PANEL_W / 2, hud_y + 31, "0:12  +0:08", font(FONT_M, 22, 2), TEXT)
 
 legend(d, ox, oy + PANEL_H + 40, [
-    (BLUE, "左半屏上下滑", "调屏幕亮度（系统亮度）"),
-    (ORANGE, "右半屏上下滑", "调播放音量（0–100）"),
     (PURPLE, "横向拖动", "按位移映射进度，松手才跳转"),
     (TEXT, "小窗预览", "目标时间有缓存帧就直接显示"),
-    (SUB, "方向锁定", "手指移动超过 12pt 才判定方向，避免误触"),
+    (SUB, "方向锁定", "手指移动超过 12pt 且横向占优才判定"),
+    (SUB, "上下滑", "已移除：不再调亮度/音量"),
 ])
 
 # 页脚
