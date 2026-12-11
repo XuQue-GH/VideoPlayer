@@ -22,7 +22,7 @@ typedef NS_ENUM(NSInteger, VPSortMode) {
 
 @end
 
-/// 负责 Documents/Videos 目录的增删查、缩略图缓存、播放进度读写。
+/// 负责 Documents/Videos 目录的增删查和缩略图缓存。
 /// 全部本地，不发任何网络请求。
 @interface VPLibrary : NSObject
 
@@ -41,7 +41,7 @@ typedef NS_ENUM(NSInteger, VPSortMode) {
 
 - (BOOL)deleteItem:(VPVideoItem *)item;
 
-/// 重命名（只改主文件名，扩展名固定不变）。缩略图与续播进度会一起迁移。
+/// 重命名（只改主文件名，扩展名固定不变）。缩略图会一起迁移。
 /// 失败时 errorText 返回给用户看的原因。
 - (BOOL)renameItem:(VPVideoItem *)item toBaseName:(NSString *)baseName error:(NSString * _Nullable * _Nullable)errorText;
 
