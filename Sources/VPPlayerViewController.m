@@ -417,7 +417,8 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     self.fitButton = [self utilityButtonSymbol:nil title:@"画面" subtitle:nil];
     [self applyFitIcon];
     [self.fitButton addTarget:self action:@selector(fitTapped) forControlEvents:UIControlEventTouchUpInside];
-    self.loopButton = [self utilityButtonSymbol:@"repeat" title:@"循环" subtitle:nil];
+    self.loopButton = [self utilityButtonSymbol:nil title:@"循环" subtitle:nil];
+    [self applyLoopIcon];
     [self.loopButton addTarget:self action:@selector(loopTapped) forControlEvents:UIControlEventTouchUpInside];
     self.listButton = [self utilityButtonSymbol:@"list.bullet" title:@"列表" subtitle:nil];
     [self.listButton addTarget:self action:@selector(listTapped) forControlEvents:UIControlEventTouchUpInside];
@@ -703,6 +704,10 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 
 - (void)applyFitIcon {
     [self applyIconNamed:@"VPFitIcon" toButton:self.fitButton];
+}
+
+- (void)applyLoopIcon {
+    [self applyIconNamed:@"VPLoopIcon" toButton:self.loopButton];
 }
 
 - (UIButton *)utilityButtonSymbol:(NSString * _Nullable)symbol title:(NSString *)title subtitle:(NSString *)subtitle {
@@ -1199,10 +1204,11 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     [self updateUtilityButton:self.fitButton symbol:nil title:[self fitText] subtitle:nil active:(self.engine.fitMode != VPFitModeAuto)];
     [self applyFitIcon];
     [self updateUtilityButton:self.loopButton
-                       symbol:(self.loopMode == VPLoopModeOne ? @"repeat.1" : @"repeat")
+                       symbol:nil
                         title:[self loopText]
                      subtitle:nil
                        active:(self.loopMode != VPLoopModeOff)];
+    [self applyLoopIcon];
 }
 
 - (NSString *)speedText {
