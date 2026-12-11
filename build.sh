@@ -6,11 +6,27 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 SDK="${SDK:-/home/user/ios-sdk/iPhoneOS16.5.sdk}"
 TOOLCHAIN="${TOOLCHAIN:-/opt/swift58/usr/bin}"
+CLANG="${CLANG:-$TOOLCHAIN/clang}"
+LD64="${LD64:-$TOOLCHAIN/ld64.lld}"
+if [ ! -x "$CLANG" ]; then
+  for candidate in /usr/bin/clang-14 /usr/bin/clang; do
+    if [ -x "$candidate" ]; then CLANG="$candidate"; break; fi
+  done
+fi
+if [ ! -x "$LD64" ]; then
+  for candidate in /usr/bin/ld64.lld-14 /usr/bin/ld64.lld; do
+    if [ -x "$candidate" ]; then LD64="$candidate"; break; fi
+  done
+fi
+if [ ! -x "$CLANG" ] || [ ! -x "$LD64" ]; then
+  echo "找不到可用的 clang 或 ld64.lld，请设置 TOOLCHAIN/CLANG/LD64" >&2
+  exit 1
+fi
 VLC_FRAMEWORK="${VLC_FRAMEWORK:-/home/user/vlc-3.3.16/MobileVLCKit.framework}"
 APP_NAME="VideoPlayer"
 DISPLAY_NAME="视频播放器"
-VERSION="1.0.29"
-BUILD_NUMBER="30"
+VERSION="1.0.30"
+BUILD_NUMBER="31"
 
 BUILD_DIR="$ROOT/build"
 OBJ_DIR="$BUILD_DIR/obj"
@@ -37,12 +53,12 @@ echo "==> 编译"
 OBJS=()
 for src in "$ROOT"/Sources/*.m; do
   name="$(basename "$src" .m)"
-  "$TOOLCHAIN/clang" "${CFLAGS[@]}" -c "$src" -o "$OBJ_DIR/$name.o"
+  "$CLANG" "${CFLAGS[@]}" -c "$src" -o "$OBJ_DIR/$name.o"
   OBJS+=("$OBJ_DIR/$name.o")
 done
 
 echo "==> 链接"
-"$TOOLCHAIN/ld64.lld" \
+"$LD64" \
   -arch arm64 \
   -platform_version ios 16.0 16.0 \
   -syslibroot "$SDK" \

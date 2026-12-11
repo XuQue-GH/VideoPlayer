@@ -132,20 +132,8 @@ static NSString *VPStatusName(VPPlayerStatus status) {
     return _player.isPlaying;
 }
 
-- (BOOL)isBuffering {
-    return _status == VPPlayerStatusOpening;
-}
-
-- (BOOL)hasVideo {
-    return _player.hasVideoOut;
-}
-
 - (CGSize)videoSize {
     return _player.videoSize;
-}
-
-- (NSString *)errorText {
-    return @"这个文件打不开。可能是文件损坏，或者用了当前引擎不支持的封装/编码。";
 }
 
 #pragma mark - 生命周期
@@ -257,6 +245,9 @@ static NSString *VPStatusName(VPPlayerStatus status) {
                       [AVAudioSession sharedInstance].category ?: @"?");
         });
     } else {
+        // 恢复播放时不要重设 rate/音量/静音：暂停后 VLC 的 rate 可能读成 0，
+        // 重设成 1.0 会被 libvlc 当成一次变速，时钟重置、解码器重排，约 1 秒后进入 Buffering，
+        // 声音和画面就是这时候晚回来的。倍速/音量/静音都由各自 setter 负责。
         [self activateAudio];
         _player.audio.muted = _mutedBeforePause ?: self.muted;
         [_player play];
@@ -515,7 +506,6 @@ static NSString *VPStatusName(VPPlayerStatus status) {
                               self->_player.hasVideoOut ? @"有" : @"无", videoSize.width, videoSize.height);
                 }
                 self.status = VPPlayerStatusPlaying;
-                [self applyPlaybackPreferences];
                 break;
             case VLCMediaPlayerStatePaused:
                 self.status = VPPlayerStatusPaused;
@@ -552,11 +542,5 @@ static NSString *VPStatusName(VPPlayerStatus status) {
     });
 }
 
-- (void)applyPlaybackPreferences {
-    // 这里什么都不要做。
-    // 暂停后 VLC 的 rate 读出来可能是 0，这里一旦重设成 1.0，
-    // libvlc 会当成一次变速：时钟重置、解码器重排，约 1 秒后进入 Buffering，
-    // 声音和画面就是这时候晚回来的。倍速/音量/静音都由 setter 负责，恢复播放时不需要补设。
-}
 
 @end

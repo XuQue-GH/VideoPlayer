@@ -100,7 +100,7 @@
     return best;
 }
 
-/// MKV 这类只能靠 VLC 取帧的文件，进播放页后先在后台把整条进度铺一遍（2 秒一帧，最多 24 帧），
+/// MKV 这类只能靠 VLC 取帧的文件，进播放页后先在后台把整条进度铺一遍（1 秒一帧，最多 120 帧），
 /// 拖动时优先命中附近已解好的帧，体感就不再是一格一格等。
 - (void)noteUserInteraction {
     self.lastInteraction = [NSDate date];

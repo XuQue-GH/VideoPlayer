@@ -183,13 +183,6 @@
     return nil;
 }
 
-- (VPVideoItem *)itemAfter:(VPVideoItem *)item {
-    if (self.items.count == 0) { return nil; }
-    NSUInteger index = [self.items indexOfObject:item];
-    if (index == NSNotFound) { return self.items.firstObject; }
-    return self.items[(index + 1) % self.items.count];
-}
-
 #pragma mark - 时长
 
 - (void)probeDurationForItem:(VPVideoItem *)item {

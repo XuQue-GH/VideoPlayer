@@ -23,7 +23,6 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 NSString *VPClock(double seconds);
-NSString *VPShortClock(double seconds);
 NSString *VPSignedClock(double seconds);
 NSString *VPFileSize(long long bytes);
 

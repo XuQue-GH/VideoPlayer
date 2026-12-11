@@ -74,11 +74,6 @@ NSString *VPClock(double seconds) {
     return [NSString stringWithFormat:@"%ld:%02ld", (long)m, (long)s];
 }
 
-/// 列表里用的短时间：不足 1 小时不带小时位，超过则带上。
-NSString *VPShortClock(double seconds) {
-    return VPClock(seconds);
-}
-
 NSString *VPSignedClock(double seconds) {
     NSString *sign = seconds >= 0 ? @"+" : @"−";
     return [sign stringByAppendingString:VPClock(fabs(seconds))];

@@ -49,7 +49,6 @@ typedef NS_ENUM(NSInteger, VPSortMode) {
 - (void)thumbnailForItem:(VPVideoItem *)item completion:(void (^)(UIImage * _Nullable image))completion;
 
 - (nullable VPVideoItem *)itemWithURL:(NSURL *)url;
-- (nullable VPVideoItem *)itemAfter:(VPVideoItem *)item;
 
 /// 播放进度（秒）。没有记录返回 0。
 - (double)progressForItem:(VPVideoItem *)item;

@@ -27,10 +27,7 @@ typedef NS_ENUM(NSInteger, VPFitMode) {
 @property (nonatomic, readonly) double currentTime;
 @property (nonatomic, readonly) double duration;
 @property (nonatomic, readonly) BOOL isPlaying;
-@property (nonatomic, readonly) BOOL isBuffering;
-@property (nonatomic, readonly) BOOL hasVideo;
 @property (nonatomic, readonly) CGSize videoSize;
-@property (nonatomic, readonly) NSString *errorText;
 
 @property (nonatomic) float speed;             // 0.5 ~ 2.0
 @property (nonatomic) VPFitMode fitMode;

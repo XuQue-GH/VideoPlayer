@@ -1,7 +1,6 @@
 #import "VPAVPlayerEngine.h"
 #import "VPLog.h"
 #import <AVFoundation/AVFoundation.h>
-#import <objc/runtime.h>
 
 #pragma mark - 承载画面
 
@@ -204,18 +203,7 @@
     return _avPlayer.timeControlStatus == AVPlayerTimeControlStatusPlaying;
 }
 
-- (BOOL)isBuffering {
-    return _avPlayer.timeControlStatus == AVPlayerTimeControlStatusWaitingToPlayAtSpecifiedRate;
-}
-
-- (BOOL)hasVideo { return _avVideoWidth > 0 && _avVideoHeight > 0; }
 - (CGSize)videoSize { return CGSizeMake(_avVideoWidth, _avVideoHeight); }
-- (NSString *)errorText {
-    if (_avItem.status == AVPlayerItemStatusFailed) {
-        return _avItem.error.localizedDescription ?: @"无法播放";
-    }
-    return nil;
-}
 
 #pragma mark - 播放控制
 
