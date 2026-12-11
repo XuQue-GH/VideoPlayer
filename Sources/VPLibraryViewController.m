@@ -489,12 +489,56 @@
             [[VPLibrary shared] clearProgressForItem:item];
             [self playItem:item];
         }];
+        UIAction *rename = [UIAction actionWithTitle:@"重命名" image:[UIImage systemImageNamed:@"square.and.pencil"] identifier:nil handler:^(UIAction *action) {
+            [self presentRenameForItem:item];
+        }];
         UIAction *remove = [UIAction actionWithTitle:@"删除" image:[UIImage systemImageNamed:@"trash"] identifier:nil handler:^(UIAction *action) {
             [self confirmDeleteItem:item completion:^(BOOL finished) {}];
         }];
         remove.attributes = UIMenuElementAttributesDestructive;
-        return [UIMenu menuWithTitle:item.name children:@[play, restart, remove]];
+        return [UIMenu menuWithTitle:item.name children:@[play, restart, rename, remove]];
     }];
+}
+
+- (void)presentRenameForItem:(VPVideoItem *)item {
+    NSString *message = item.fileExtension.length > 0
+        ? [NSString stringWithFormat:@"扩展名 .%@ 保持不变", item.fileExtension]
+        : nil;
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"重命名"
+                                                                   message:message
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField *textField) {
+        textField.text = item.name;
+        textField.clearButtonMode = UITextFieldViewModeWhileEditing;
+        textField.autocapitalizationType = UITextAutocapitalizationTypeNone;
+        textField.autocorrectionType = UITextAutocorrectionTypeNo;
+        textField.returnKeyType = UIReturnKeyDone;
+    }];
+    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    __weak typeof(self) weakSelf = self;
+    [alert addAction:[UIAlertAction actionWithTitle:@"确定" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        NSString *text = alert.textFields.firstObject.text ?: @"";
+        NSString *reason = nil;
+        BOOL ok = [[VPLibrary shared] renameItem:item toBaseName:text error:&reason];
+        if (!ok) {
+            [weakSelf presentRenameError:reason ?: @"改名失败"];
+            return;
+        }
+        [weakSelf.tableView reloadData];
+        [weakSelf updateEmptyState];
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)presentRenameError:(NSString *)message {
+    // 等重命名输入框收完再弹，避免 present 撞在一起
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"改名失败"
+                                                                       message:message
+                                                                preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
+        [self presentViewController:alert animated:YES completion:nil];
+    });
 }
 
 - (void)confirmDeleteItem:(VPVideoItem *)item completion:(void (^)(BOOL))completion {

@@ -325,6 +325,111 @@
     return ok;
 }
 
+#pragma mark - 重命名
+
+static BOOL VPRenameFail(NSString **errorText, NSString *reason) {
+    if (errorText) { *errorText = reason; }
+    return NO;
+}
+
+- (BOOL)renameItem:(VPVideoItem *)item toBaseName:(NSString *)baseName error:(NSString **)errorText {
+    NSString *clean = [baseName stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (clean.length == 0) {
+        return VPRenameFail(errorText, @"名称不能为空");
+    }
+    if ([clean containsString:@"/"] || [clean containsString:@":"]) {
+        return VPRenameFail(errorText, @"名称不能包含「/」或「:」");
+    }
+    if ([clean hasPrefix:@"."]) {
+        return VPRenameFail(errorText, @"名称不能以「.」开头");
+    }
+
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSURL *oldURL = item.url;
+    NSString *ext = item.fileExtension ?: @"";
+    // 用户如果把扩展名也打进来了，先去掉，避免出现 xxx.mkv.mkv
+    if (ext.length > 0 && clean.pathExtension.length > 0 &&
+        [clean.pathExtension caseInsensitiveCompare:ext] == NSOrderedSame) {
+        clean = clean.stringByDeletingPathExtension;
+        if (clean.length == 0) {
+            return VPRenameFail(errorText, @"名称不能为空");
+        }
+    }
+    NSString *newName = ext.length > 0 ? [clean stringByAppendingPathExtension:ext] : clean;
+    NSURL *newURL = [self.folderURL URLByAppendingPathComponent:newName isDirectory:NO];
+    NSString *oldName = oldURL.lastPathComponent;
+
+    if ([newName isEqualToString:oldName]) {
+        return YES;
+    }
+
+    BOOL sameFileIgnoringCase = ([oldURL.path caseInsensitiveCompare:newURL.path] == NSOrderedSame);
+    if (!sameFileIgnoringCase && [fm fileExistsAtPath:newURL.path]) {
+        return VPRenameFail(errorText, @"已经有同名视频了");
+    }
+
+    // 迁移用的旧缓存信息要在移动前取
+    NSString *oldDurationKey = [self cacheKeyForURL:oldURL];
+    NSNumber *durationValue = self.durationCache[oldDurationKey];
+    if (durationValue.doubleValue <= 0 && item.duration > 0) {
+        durationValue = @(item.duration);
+    }
+    NSString *oldThumbKey = [self thumbKeyForItem:item];
+    NSURL *oldThumbURL = [self thumbURLForItem:item];
+
+    NSError *moveError = nil;
+    BOOL moved = NO;
+    if (sameFileIgnoringCase) {
+        // 大小写改名：先挪到临时名，再落到目标名，避免在大小写不敏感的文件系统上原地打转
+        NSURL *tempURL = [self.folderURL URLByAppendingPathComponent:
+                          [NSString stringWithFormat:@".vprename-%@", [[NSUUID UUID] UUIDString]]];
+        if ([fm moveItemAtURL:oldURL toURL:tempURL error:&moveError]) {
+            moved = [fm moveItemAtURL:tempURL toURL:newURL error:&moveError];
+            if (!moved) {
+                // 第二步失败就把文件挪回原名，不能让视频卡在临时名上消失
+                [fm moveItemAtURL:tempURL toURL:oldURL error:NULL];
+            }
+        }
+    } else {
+        moved = [fm moveItemAtURL:oldURL toURL:newURL error:&moveError];
+    }
+    if (!moved) {
+        VPLogLine(@"LibraryUI", @"重命名失败 %@ -> %@：%@", oldName, newName, moveError.localizedDescription ?: @"未知错误");
+        return VPRenameFail(errorText, moveError.localizedDescription ?: @"文件改名失败");
+    }
+
+    // 时长缓存：键里带文件名和修改时间，换名后重新算一次键，把旧值搬过去
+    if (durationValue.doubleValue > 0) {
+        [self.durationCache removeObjectForKey:oldDurationKey];
+        NSString *newDurationKey = [self cacheKeyForURL:newURL];
+        self.durationCache[newDurationKey] = durationValue;
+        [self saveDurationCache];
+    }
+
+    // 缩略图缓存：内存里删掉旧键，磁盘上的 png 改成新键
+    [self.thumbCache removeObjectForKey:oldThumbKey];
+    VPVideoItem *probe = [VPVideoItem new];
+    probe.url = newURL;
+    NSString *newThumbKey = [self thumbKeyForItem:probe];
+    NSURL *newThumbURL = [self.thumbFolderURL URLByAppendingPathComponent:newThumbKey isDirectory:NO];
+    if ([fm fileExistsAtPath:oldThumbURL.path]) {
+        [fm removeItemAtURL:newThumbURL error:NULL];
+        [fm moveItemAtURL:oldThumbURL toURL:newThumbURL error:NULL];
+    }
+
+    // 续播进度按完整文件名存
+    NSMutableDictionary *store = [[self.defaults dictionaryForKey:@"vp.progress"] mutableCopy];
+    if (store[oldName]) {
+        store[newName] = store[oldName];
+        [store removeObjectForKey:oldName];
+        [self.defaults setObject:store forKey:@"vp.progress"];
+    }
+
+    VPLogLine(@"LibraryUI", @"重命名 %@ -> %@", oldName, newName);
+    [self reload];
+    return YES;
+}
+
 #pragma mark - 缩略图
 
 - (NSString *)thumbKeyForItem:(VPVideoItem *)item {

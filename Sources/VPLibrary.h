@@ -41,6 +41,10 @@ typedef NS_ENUM(NSInteger, VPSortMode) {
 
 - (BOOL)deleteItem:(VPVideoItem *)item;
 
+/// 重命名（只改主文件名，扩展名固定不变）。缩略图与续播进度会一起迁移。
+/// 失败时 errorText 返回给用户看的原因。
+- (BOOL)renameItem:(VPVideoItem *)item toBaseName:(NSString *)baseName error:(NSString * _Nullable * _Nullable)errorText;
+
 /// 缩略图：命中缓存立刻回调，否则后台生成一次并写盘。
 - (void)thumbnailForItem:(VPVideoItem *)item completion:(void (^)(UIImage * _Nullable image))completion;
 
