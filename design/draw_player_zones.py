@@ -231,7 +231,7 @@ def legend(draw, ox, oy, items, cols=1, col_w=None):
 
 # ---------------- 标题 ----------------
 text_c(d, MARGIN, 62, "视频播放页 · 操作区域", font(FONT_B, 62, 2), TEXT, anchor="lm")
-text_c(d, MARGIN, 120, "按 iPhone 14 Pro（393×852pt）实际布局绘制；控件 3 秒无操作自动隐藏", f_sub, SUB, anchor="lm")
+text_c(d, MARGIN, 120, "按 iPhone 14 Pro（393×852pt）实际布局绘制；播放中 4 秒无操作自动隐藏，暂停时常显", f_sub, SUB, anchor="lm")
 
 # ---------------- 面板 1：控件分区 ----------------
 ox, oy = screen_origin(0)
@@ -285,15 +285,15 @@ chevron(d, ox + PANEL_W * 0.63, half_top + 170, 26, (255, 255, 255, 150), "right
 # 长按
 long_box = (ox + PANEL_W / 2 - 205, oy + 470, ox + PANEL_W / 2 + 205, oy + 552)
 d.rounded_rectangle(long_box, radius=41, fill=(0, 0, 0, 150), outline=PURPLE, width=2)
-text_c(d, ox + PANEL_W / 2, oy + 496, "长按任意处", f_label_b, TEXT)
-text_c(d, ox + PANEL_W / 2, oy + 530, "2× 快进，松开恢复", f_label, PURPLE)
+text_c(d, ox + PANEL_W / 2, oy + 496, "长按画面", f_label_b, TEXT)
+text_c(d, ox + PANEL_W / 2, oy + 530, "2× 播放，松手回原倍速", f_label, PURPLE)
 
 legend(d, ox, oy + PANEL_H + 40, [
-    (SUB, "单击", "整屏都是热区，只切换控件显隐"),
+    (SUB, "单击", "画面空白处切换控件；控制条和按钮优先响应"),
     (BLUE, "双击左半", "后退 5 秒（可在设置里关闭）"),
     (ORANGE, "双击右半", "前进 5 秒（可在设置里关闭）"),
-    (PURPLE, "长按", "按住 2× 播放，松手回 1×"),
-    (SUB, "边界", "左右以屏幕中线分界，与按钮位置无关"),
+    (PURPLE, "长按（需开启）", "播放中按住 2×，松手回原倍速"),
+    (SUB, "锁定后", "双击/长按/拖动关闭；单击只提示去左上角解锁"),
 ])
 
 # ---------------- 面板 3：滑动 ----------------
@@ -329,13 +329,13 @@ text_c(d, ox + PANEL_W / 2, hud_y + 31, "0:12  +0:08", font(FONT_M, 22, 2), TEXT
 
 legend(d, ox, oy + PANEL_H + 40, [
     (PURPLE, "横向拖动", "按位移映射进度，松手才跳转"),
-    (TEXT, "小窗预览", "目标时间有缓存帧就直接显示"),
+    (TEXT, "小窗预览", "优先用 ±2.5 秒内缓存帧，没有先占位再补"),
     (SUB, "方向锁定", "手指移动超过 12pt 且横向占优才判定"),
     (SUB, "上下滑", "已移除：不再调亮度/音量"),
 ])
 
 # 页脚
-footer = "控件层与手势层分离：按钮各自响应点按，空白处的单击/双击/长按/拖动统一由手势层处理；锁定后手势全部关闭，只保留左上角解锁。"
+footer = "控件层与手势层分离：按钮各自响应点按，画面空白处的单击/双击/长按/拖动统一由手势层处理；锁定后双击/长按/拖动关闭，单击只提示解锁。"
 text_c(d, W / 2, H - 40, footer, f_small, SUB)
 
 img.save("/home/user/Doubao/chats/38459619828366594/VideoPlayer/design/播放页操作区域.png", quality=95)

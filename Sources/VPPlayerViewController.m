@@ -16,6 +16,18 @@ typedef NS_ENUM(NSInteger, VPLoopMode) {
     VPLoopModeOne
 };
 
+/// 全屏控件容器：只有按钮等子控件吃掉触摸，空白处返回 nil，
+/// 让下面的手势层继续收到单击/双击/长按/拖动。
+@interface VPChromeView : UIView
+@end
+
+@implementation VPChromeView
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    UIView *hit = [super hitTest:point withEvent:event];
+    return (hit == self) ? nil : hit;
+}
+@end
+
 typedef NS_ENUM(NSInteger, VPDragAxis) {
     VPDragAxisNone = 0,
     VPDragAxisHorizontal
@@ -248,7 +260,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 }
 
 - (void)buildChrome {
-    self.chrome = [[UIView alloc] init];
+    self.chrome = [[VPChromeView alloc] init];
     self.chrome.translatesAutoresizingMaskIntoConstraints = NO;
     self.chrome.backgroundColor = [UIColor clearColor];
     [self.view addSubview:self.chrome];
@@ -771,6 +783,8 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 
 - (void)handleLongPress:(UILongPressGestureRecognizer *)gesture {
     if (self.locked) { return; }
+    NSNumber *longPressSetting = [[NSUserDefaults standardUserDefaults] objectForKey:@"vp.longPressEnabled"];
+    if (longPressSetting && !longPressSetting.boolValue) { return; }
     if (gesture.state == UIGestureRecognizerStateBegan) {
         [self.engine setSpeed:2.0f];
         [self flashIcon:@"speedometer" text:@"2× 倍速"];

@@ -17,9 +17,9 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.25</string>
+    <string>1.0.26</string>
     <key>CFBundleVersion</key>
-    <string>26</string>
+    <string>27</string>
     <key>NSPhotoLibraryUsageDescription</key>
     <string>用于把你选中的视频导入到 App 内播放。App 不联网上传任何内容。</string>
     <key>LSRequiresIPhoneOS</key>
