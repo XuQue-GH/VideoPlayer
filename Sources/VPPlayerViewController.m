@@ -414,7 +414,8 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     self.speedButton = [self utilityButtonSymbol:nil title:@"1×" subtitle:nil];
     [self applySpeedIcon];
     [self.speedButton addTarget:self action:@selector(speedTapped) forControlEvents:UIControlEventTouchUpInside];
-    self.fitButton = [self utilityButtonSymbol:@"rectangle.arrowtriangle.2.inward" title:@"画面" subtitle:nil];
+    self.fitButton = [self utilityButtonSymbol:nil title:@"画面" subtitle:nil];
+    [self applyFitIcon];
     [self.fitButton addTarget:self action:@selector(fitTapped) forControlEvents:UIControlEventTouchUpInside];
     self.loopButton = [self utilityButtonSymbol:@"repeat" title:@"循环" subtitle:nil];
     [self.loopButton addTarget:self action:@selector(loopTapped) forControlEvents:UIControlEventTouchUpInside];
@@ -685,15 +686,23 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     }];
 }
 
-- (void)applySpeedIcon {
-    UIImage *icon = [UIImage imageNamed:@"VPSpeedIcon"];
-    if (!icon) { return; }
-    UIButtonConfiguration *config = self.speedButton.configuration;
+- (void)applyIconNamed:(NSString *)name toButton:(UIButton *)button {
+    UIImage *icon = [UIImage imageNamed:name];
+    if (!icon || !button) { return; }
+    UIButtonConfiguration *config = button.configuration;
     if (!config) { return; }
     config.image = [icon imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
     config.imagePlacement = NSDirectionalRectEdgeTop;
     config.imagePadding = 3;
-    self.speedButton.configuration = config;
+    button.configuration = config;
+}
+
+- (void)applySpeedIcon {
+    [self applyIconNamed:@"VPSpeedIcon" toButton:self.speedButton];
+}
+
+- (void)applyFitIcon {
+    [self applyIconNamed:@"VPFitIcon" toButton:self.fitButton];
 }
 
 - (UIButton *)utilityButtonSymbol:(NSString * _Nullable)symbol title:(NSString *)title subtitle:(NSString *)subtitle {
@@ -1187,7 +1196,8 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 - (void)refreshUtilityButtons {
     [self updateUtilityButton:self.speedButton symbol:nil title:[self speedText] subtitle:nil active:(fabs(self.engine.speed - 1.0) > 0.01)];
     [self applySpeedIcon];
-    [self updateUtilityButton:self.fitButton symbol:@"rectangle.arrowtriangle.2.inward" title:[self fitText] subtitle:nil active:(self.engine.fitMode != VPFitModeAuto)];
+    [self updateUtilityButton:self.fitButton symbol:nil title:[self fitText] subtitle:nil active:(self.engine.fitMode != VPFitModeAuto)];
+    [self applyFitIcon];
     [self updateUtilityButton:self.loopButton
                        symbol:(self.loopMode == VPLoopModeOne ? @"repeat.1" : @"repeat")
                         title:[self loopText]
