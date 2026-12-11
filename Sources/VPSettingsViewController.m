@@ -163,7 +163,7 @@ typedef NS_ENUM(NSInteger, VPSettingsSwitch) {
             cell.detailTextLabel.text = [self versionText];
         } else if (indexPath.row == 1) {
             cell.textLabel.text = @"播放引擎";
-            cell.detailTextLabel.text = @"MobileVLCKit 3.7.5";
+            cell.detailTextLabel.text = @"MobileVLCKit 3.3.16.3";
         } else {
             cell.textLabel.text = @"网络";
             cell.detailTextLabel.text = @"仅导入时联网";

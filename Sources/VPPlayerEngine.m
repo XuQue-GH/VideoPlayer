@@ -580,7 +580,7 @@ static NSString *VPStatusName(VPPlayerStatus status) {
     // 恢复播放时无脑重设 rate / 音量会让 VLC 重新同步时钟和音频输出，
     // 表现就是声音和画面晚半秒才回来。只在真的变了才设。
     if (fabsf(_player.rate - self.speed) > 0.01f) { _player.rate = self.speed; }
-    if (fabsf(_player.audio.volume - self.volume) > 0.005f) { _player.audio.volume = self.volume; }
+    if (_player.audio.volume != self.volume) { _player.audio.volume = self.volume; }
     if (_player.audio.muted != self.muted) { _player.audio.muted = self.muted; }
 }
 
