@@ -47,14 +47,24 @@
     UIView *header = self.tableView.tableHeaderView;
     if (!header) { return; }
     CGFloat width = self.tableView.bounds.size.width;
-    if (fabs(header.frame.size.width - width) < 0.5) { return; }
-    header.frame = CGRectMake(0, 0, width, 138);
+    if (width <= 0) { return; }
+
+    BOOL widthChanged = fabs(header.frame.size.width - width) >= 0.5;
+    if (widthChanged || fabs(header.frame.size.height - 138) >= 0.5) {
+        header.frame = CGRectMake(0, 0, width, 138);
+    }
+
+    // 每次都重排子视图：UITableView 会自己把 tableHeaderView 撑到表宽，
+    // 如果只在宽度变化时进这里，viewDidLoad 里用 0 宽度算出的负宽度会一直留着。
     self.thumbView.frame = CGRectMake(20, 20, 116, 66);
     CGFloat textX = CGRectGetMaxX(self.thumbView.frame) + 16;
-    CGFloat textW = width - textX - 20;
+    CGFloat textW = MAX(0, width - textX - 20);
     self.nameLabel.frame = CGRectMake(textX, 22, textW, 48);
     self.metaLabel.frame = CGRectMake(textX, 74, textW, 20);
-    self.tableView.tableHeaderView = header;
+
+    if (widthChanged) {
+        self.tableView.tableHeaderView = header;
+    }
 }
 
 #pragma mark - 数据
@@ -127,14 +137,14 @@
     self.thumbView.tintColor = [VPTheme tertiaryLabel];
     [header addSubview:self.thumbView];
 
-    self.nameLabel = [[UILabel alloc] initWithFrame:CGRectMake(152, 22, header.bounds.size.width - 172, 48)];
+    self.nameLabel = [[UILabel alloc] initWithFrame:CGRectMake(152, 22, MAX(0, header.bounds.size.width - 172), 48)];
     self.nameLabel.textColor = [VPTheme primaryLabel];
     self.nameLabel.font = [UIFont systemFontOfSize:19 weight:UIFontWeightSemibold];
     self.nameLabel.numberOfLines = 2;
     self.nameLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
     [header addSubview:self.nameLabel];
 
-    self.metaLabel = [[UILabel alloc] initWithFrame:CGRectMake(152, 74, header.bounds.size.width - 172, 20)];
+    self.metaLabel = [[UILabel alloc] initWithFrame:CGRectMake(152, 74, MAX(0, header.bounds.size.width - 172), 20)];
     self.metaLabel.textColor = [VPTheme secondaryLabel];
     self.metaLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightRegular];
     [header addSubview:self.metaLabel];
