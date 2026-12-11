@@ -4,6 +4,7 @@
 /// 双击与 ±按钮的步长。HIG 不限定具体秒数，按用户要求固定 5 秒。
 static const double kVPSeekStep = 5.0;
 #import "VPPlayerEngine.h"
+#import "VPAVPlayerEngine.h"
 #import "VPPlayerPieces.h"
 #import "VPTheme.h"
 #import <AVFoundation/AVFoundation.h>
@@ -1084,8 +1085,26 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 
 #pragma mark - 引擎装载
 
+/// 同目录有同名外挂字幕时仍交给 VLC（AVPlayer 引擎不带外挂字幕能力）
+static BOOL VPHasSidecarSubtitle(NSURL *url) {
+    NSString *base = url.URLByDeletingPathExtension.lastPathComponent;
+    NSString *dir = url.URLByDeletingLastPathComponent.path;
+    NSArray<NSString *> *files = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:dir error:NULL];
+    NSSet<NSString *> *exts = [NSSet setWithObjects:@"srt", @"ass", @"ssa", @"vtt", nil];
+    for (NSString *name in files) {
+        if (![exts containsObject:name.pathExtension.lowercaseString]) { continue; }
+        if ([[name stringByDeletingPathExtension] caseInsensitiveCompare:base] == NSOrderedSame) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
 - (VPPlayerEngine *)makeEngineForItem:(VPVideoItem *)item {
-    VPPlayerEngine *engine = [[VPPlayerEngine alloc] initWithURL:item.url];
+    BOOL useAV = [VPAVPlayerEngine canPlayURL:item.url] && !VPHasSidecarSubtitle(item.url);
+    VPLogLine(@"Player", @"引擎=%@", useAV ? @"AVPlayer" : @"VLC");
+    VPPlayerEngine *engine = useAV ? [[VPAVPlayerEngine alloc] initWithURL:item.url]
+                                   : [[VPPlayerEngine alloc] initWithURL:item.url];
     double savedSpeed = [[NSUserDefaults standardUserDefaults] doubleForKey:@"vp.speed"];
     if (savedSpeed >= 0.5 && savedSpeed <= 2.0) {
         engine.speed = (float)savedSpeed;
