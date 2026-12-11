@@ -60,7 +60,6 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 @property (nonatomic, strong) UIButton *speedButton;
 @property (nonatomic, strong) UIButton *fitButton;
 @property (nonatomic, strong) UIButton *loopButton;
-@property (nonatomic, strong) UIButton *audioButton;
 @property (nonatomic, strong) UIButton *listButton;
 @property (nonatomic, strong) UIButton *lockButton;
 @property (nonatomic, strong) UIButton *unlockButton;
@@ -157,7 +156,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 
 - (void)viewWillDisappear:(BOOL)animated {
     [super viewWillDisappear:animated];
-    // 弹音轨选择器、播放列表也会走这里，不能顺手把播放停掉。
+    // 弹播放列表等也会走这里，不能顺手把播放停掉。
     if (self.isBeingDismissed || self.navigationController.isBeingDismissed) {
         VPLogLine(@"PlayerUI", @"关闭播放页 %@", self.item.name);
         [self saveProgress];
@@ -419,14 +418,11 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     [self.fitButton addTarget:self action:@selector(fitTapped) forControlEvents:UIControlEventTouchUpInside];
     self.loopButton = [self utilityButtonSymbol:@"repeat" title:@"循环" subtitle:nil];
     [self.loopButton addTarget:self action:@selector(loopTapped) forControlEvents:UIControlEventTouchUpInside];
-    self.audioButton = [self utilityButtonSymbol:@"waveform" title:@"音轨" subtitle:nil];
-    self.audioButton.hidden = YES;
-    [self.audioButton addTarget:self action:@selector(audioTapped) forControlEvents:UIControlEventTouchUpInside];
     self.listButton = [self utilityButtonSymbol:@"list.bullet" title:@"列表" subtitle:nil];
     [self.listButton addTarget:self action:@selector(listTapped) forControlEvents:UIControlEventTouchUpInside];
 
     UIStackView *utilities = [[UIStackView alloc] initWithArrangedSubviews:@[
-        self.speedButton, self.fitButton, self.loopButton, self.audioButton, self.listButton
+        self.speedButton, self.fitButton, self.loopButton, self.listButton
     ]];
     utilities.translatesAutoresizingMaskIntoConstraints = NO;
     utilities.axis = UILayoutConstraintAxisHorizontal;
@@ -962,34 +958,6 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     [self showControlsTemporarily];
 }
 
-- (void)audioTapped {
-    [self presentAudioSheet];
-    [self showControlsTemporarily];
-}
-
-- (void)listTapped {
-    [self presentPlaylist];
-}
-
-#pragma mark - 音轨
-
-- (void)presentAudioSheet {
-    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"音轨" message:nil preferredStyle:UIAlertControllerStyleActionSheet];
-    NSArray<NSString *> *names = [self.engine audioTrackNames];
-    NSArray<NSNumber *> *indexes = [self.engine audioTrackIndexes];
-    int current = [self.engine currentAudioTrackIndex];
-    for (NSUInteger i = 0; i < names.count; i++) {
-        int index = indexes[i].intValue;
-        NSString *title = names[i];
-        if (index == current) { title = [@"✓ " stringByAppendingString:title]; }
-        [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-            [self.engine selectAudioTrackIndex:index];
-        }]];
-    }
-    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-    [self presentViewController:sheet animated:YES completion:nil];
-}
-
 #pragma mark - 播放列表
 
 - (void)presentPlaylist {
@@ -1241,7 +1209,6 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
                         title:[self loopText]
                      subtitle:nil
                        active:(self.loopMode != VPLoopModeOff)];
-    self.audioButton.hidden = ([self.engine audioTrackNames].count <= 1);
 }
 
 - (NSString *)speedText {

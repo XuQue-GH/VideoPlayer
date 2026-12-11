@@ -442,22 +442,6 @@ static NSString *VPStatusName(VPPlayerStatus status) {
 
 #pragma mark - 轨道
 
-- (NSArray<NSString *> *)audioTrackNames {
-    return _player.audioTrackNames ?: @[];
-}
-
-- (NSArray<NSNumber *> *)audioTrackIndexes {
-    return _player.audioTrackIndexes ?: @[];
-}
-
-- (int)currentAudioTrackIndex {
-    return _player.currentAudioTrackIndex;
-}
-
-- (void)selectAudioTrackIndex:(int)index {
-    _player.currentAudioTrackIndex = index;
-}
-
 #pragma mark - 定时刷新
 
 - (void)startTimer {

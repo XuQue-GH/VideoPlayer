@@ -404,45 +404,4 @@
 
 #pragma mark - 轨道
 
-- (AVMediaSelectionGroup *)audibleGroup {
-    return [_avAsset mediaSelectionGroupForMediaCharacteristic:AVMediaCharacteristicAudible];
-}
-
-- (AVMediaSelectionGroup *)legibleGroup {
-    return [_avAsset mediaSelectionGroupForMediaCharacteristic:AVMediaCharacteristicLegible];
-}
-
-- (NSArray<NSString *> *)audioTrackNames {
-    AVMediaSelectionGroup *group = [self audibleGroup];
-    NSMutableArray *names = [NSMutableArray array];
-    for (AVMediaSelectionOption *option in group.options) {
-        [names addObject:option.displayName ?: @"音轨"];
-    }
-    return names;
-}
-
-- (NSArray<NSNumber *> *)audioTrackIndexes {
-    NSMutableArray *indexes = [NSMutableArray array];
-    for (NSUInteger i = 0; i < [self audioTrackNames].count; i++) {
-        [indexes addObject:@(i + 1)];
-    }
-    return indexes;
-}
-
-- (int)currentAudioTrackIndex {
-    AVMediaSelectionGroup *group = [self audibleGroup];
-    AVMediaSelectionOption *option = [_avItem.currentMediaSelection selectedMediaOptionInMediaSelectionGroup:group];
-    NSUInteger index = [group.options indexOfObject:option];
-    return (index == NSNotFound) ? 0 : (int)index + 1;
-}
-
-- (void)selectAudioTrackIndex:(int)index {
-    AVMediaSelectionGroup *group = [self audibleGroup];
-    if (!group || index <= 0) { return; }
-    NSUInteger i = (NSUInteger)(index - 1);
-    if (i >= group.options.count) { return; }
-    [_avItem selectMediaOption:group.options[i] inMediaSelectionGroup:group];
-    VPLogLine(@"Player", @"切换音轨(AV) %d", index);
-}
-
 @end
