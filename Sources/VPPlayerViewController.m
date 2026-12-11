@@ -696,6 +696,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     config.image = [icon imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
     config.imagePlacement = NSDirectionalRectEdgeTop;
     config.imagePadding = 3;
+    config.titleAlignment = UIButtonConfigurationTitleAlignmentCenter;
     button.configuration = config;
 }
 
@@ -726,6 +727,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     UIButtonConfiguration *config = [UIButtonConfiguration plainButtonConfiguration];
     config.imagePlacement = NSDirectionalRectEdgeTop;
     config.imagePadding = 3;
+    config.titleAlignment = UIButtonConfigurationTitleAlignmentCenter;
     UIColor *tint = active ? [VPTheme accent] : [UIColor colorWithWhite:1 alpha:0.92];
     config.baseForegroundColor = tint;
     config.contentInsets = NSDirectionalEdgeInsetsMake(4, 0, 4, 0);
