@@ -62,9 +62,8 @@
 
 @end
 
-NSString *VPClock(double seconds) {
-    if (!isfinite(seconds) || seconds < 0) { seconds = 0; }
-    NSInteger total = (NSInteger)llround(seconds);
+static NSString *VPFormatClockSeconds(NSInteger total) {
+    if (total < 0) { total = 0; }
     NSInteger h = total / 3600;
     NSInteger m = (total % 3600) / 60;
     NSInteger s = total % 60;
@@ -74,9 +73,43 @@ NSString *VPClock(double seconds) {
     return [NSString stringWithFormat:@"%ld:%02ld", (long)m, (long)s];
 }
 
+NSString *VPClock(double seconds) {
+    if (!isfinite(seconds) || seconds < 0) { seconds = 0; }
+    return VPFormatClockSeconds((NSInteger)llround(seconds));
+}
+
+NSString *VPElapsedClock(double seconds) {
+    if (!isfinite(seconds) || seconds < 0) { seconds = 0; }
+    return VPFormatClockSeconds((NSInteger)floor(seconds));
+}
+
+NSString *VPRemainingClock(double current, double duration) {
+    if (!isfinite(duration) || duration <= 0) { return @"--:--"; }
+    if (!isfinite(current)) { current = 0; }
+    current = MIN(MAX(current, 0), duration);
+
+    // 总时长用和 VPClock 相同的四舍五入，剩余时间用“总秒数 - 已播放整秒”
+    // 计算，平时两边相加等于总时长；最后一秒保持 1 秒，真正结束才归零。
+    NSInteger total = (NSInteger)llround(duration);
+    BOOL atEnd = current >= duration - 0.0001;
+    NSInteger elapsed = atEnd ? total : (NSInteger)floor(current);
+    NSInteger remaining = MAX(0, total - elapsed);
+    double left = duration - current;
+    if (!atEnd && left > 0 && left <= 1.0) {
+        remaining = MAX(remaining, 1);
+    }
+    if (remaining == 0) { return @"0:00"; }
+    return [@"−" stringByAppendingString:VPFormatClockSeconds(remaining)];
+}
+
 NSString *VPSignedClock(double seconds) {
+    if (!isfinite(seconds)) { seconds = 0; }
     NSString *sign = seconds >= 0 ? @"+" : @"−";
-    return [sign stringByAppendingString:VPClock(fabs(seconds))];
+    double value = fabs(seconds);
+    if (value > 0 && value < 1) {
+        return [NSString stringWithFormat:@"%@%.1f秒", sign, value];
+    }
+    return [sign stringByAppendingString:VPClock(value)];
 }
 
 NSString *VPFileSize(long long bytes) {

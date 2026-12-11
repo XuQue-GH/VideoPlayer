@@ -90,6 +90,8 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 
 @property (nonatomic) VPLoopMode loopMode;
 
+- (void)updateTimeLabelsForCurrentTime:(double)current duration:(double)duration;
+
 @end
 
 @implementation VPPlayerViewController
@@ -347,7 +349,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     self.remainingLabel.font = [UIFont monospacedDigitSystemFontOfSize:12 weight:UIFontWeightMedium];
     self.remainingLabel.textColor = [UIColor colorWithWhite:1 alpha:0.68];
     self.remainingLabel.textAlignment = NSTextAlignmentRight;
-    self.remainingLabel.text = @"-0:00";
+    self.remainingLabel.text = @"--:--";
 
     UIView *timeRow = [[UIView alloc] init];
     timeRow.translatesAutoresizingMaskIntoConstraints = NO;
@@ -854,16 +856,19 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
         }
         if (self.dragRejected) { return; }
         if (self.dragAxis == VPDragAxisHorizontal) {
-            double range = MIN(MAX(self.engine.duration, 60), 480);
+            double duration = self.engine.duration > 0 ? self.engine.duration : self.item.duration;
+            if (duration <= 0) { return; }
+            double range = MIN(MAX(duration, 60), 480);
             double delta = (translation.x / MAX(size.width, 1)) * range * kVPSeekDragSensitivity;
-            double target = MIN(MAX(0, self.dragStartTime + delta), MAX(self.engine.duration, 0));
+            double target = MIN(MAX(0, self.dragStartTime + delta), duration);
             self.dragTargetTime = target;
+            [self updateTimeLabelsForCurrentTime:target duration:duration];
             [self showHUDIcon:@"arrow.left.and.right"
-                         text:[NSString stringWithFormat:@"%@  %@", VPClock(target), VPSignedClock(delta)]];
+                         text:[NSString stringWithFormat:@"%@  %@", VPElapsedClock(target), VPSignedClock(delta)]];
             [self.preview requestPreviewAtTime:target completion:^(UIImage *image) {
-                [self.scrubBar updatePreviewImage:image timeText:VPClock(target)];
+                [self.scrubBar updatePreviewImage:image timeText:VPElapsedClock(target)];
             }];
-            [self.scrubBar setProgress:(self.engine.duration > 0 ? target / self.engine.duration : 0)];
+            [self.scrubBar setProgress:(target / duration)];
         }
     }
 
@@ -886,14 +891,13 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     self.dragTargetTime = target;
     self.dragAxis = VPDragAxisHorizontal;
     [self cancelHide];
-    self.elapsedLabel.text = VPClock(target);
-    self.remainingLabel.text = [@"-" stringByAppendingString:VPClock(MAX(0, duration - target))];
+    [self updateTimeLabelsForCurrentTime:target duration:duration];
     // 只更新时间，保留上一帧画面，避免拖动过程中小窗反复闪黑
-    [self.scrubBar updatePreviewTimeText:VPClock(target)];
-    if (began) { [self.scrubBar updatePreviewImage:nil timeText:VPClock(target)]; }
+    [self.scrubBar updatePreviewTimeText:VPElapsedClock(target)];
+    if (began) { [self.scrubBar updatePreviewImage:nil timeText:VPElapsedClock(target)]; }
     __weak typeof(self) weakSelf = self;
     [self.preview requestPreviewAtTime:target completion:^(UIImage *image) {
-        [weakSelf.scrubBar updatePreviewImage:image timeText:VPClock(target)];
+        [weakSelf.scrubBar updatePreviewImage:image timeText:VPElapsedClock(target)];
     }];
 }
 
@@ -901,7 +905,9 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     double duration = self.engine.duration > 0 ? self.engine.duration : self.item.duration;
     self.dragAxis = VPDragAxisNone;
     if (duration <= 0) { return; }
-    [self.engine seekTo:MIN(MAX(ratio * duration, 0), duration)];
+    double target = MIN(MAX(ratio * duration, 0), duration);
+    [self updateTimeLabelsForCurrentTime:target duration:duration];
+    [self.engine seekTo:target];
     [self showControlsTemporarily];
 }
 
@@ -1132,15 +1138,25 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     }
 }
 
+- (void)updateTimeLabelsForCurrentTime:(double)current duration:(double)duration {
+    BOOL atEnd = duration > 0 && current >= duration - 0.0001;
+    if (duration > 0) {
+        current = MIN(MAX(current, 0), duration);
+    } else {
+        current = MAX(current, 0);
+    }
+    self.elapsedLabel.text = atEnd ? VPClock(duration) : VPElapsedClock(current);
+    self.remainingLabel.text = VPRemainingClock(current, duration);
+}
+
 - (void)engineTimeChanged {
     // 拖动进度时，两个时间标签和进度条都只认手指位置；
-    // 这里如果继续按播放时间刷新，就会和 handleScrubToRatio 抢着改，数字来回跳。
+    // 这里如果继续按播放时间刷新，就会和拖动逻辑抢着改，数字来回跳。
     if (self.dragAxis == VPDragAxisHorizontal) { return; }
 
     double duration = self.engine.duration > 0 ? self.engine.duration : self.item.duration;
     double current = self.engine.currentTime;
-    self.elapsedLabel.text = VPClock(current);
-    self.remainingLabel.text = [@"-" stringByAppendingString:VPClock(MAX(0, duration - current))];
+    [self updateTimeLabelsForCurrentTime:current duration:duration];
     self.scrubBar.progress = duration > 0 ? MIN(MAX(current / duration, 0), 1) : 0;
     self.scrubBar.scrubEnabled = duration > 0;
 
@@ -1162,6 +1178,9 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
             if (autoNext && self.items.count > 1) {
                 [self playNextItem];
             } else {
+                double duration = self.engine.duration > 0 ? self.engine.duration : self.item.duration;
+                [self updateTimeLabelsForCurrentTime:duration duration:duration];
+                self.scrubBar.progress = 1;
                 self.endedOverlay.hidden = NO;
                 [self showControlsTemporarily];
             }
@@ -1177,7 +1196,8 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     [self refreshUtilityButtons];
     [self updateLoadingIndicator];
     self.elapsedLabel.text = @"0:00";
-    self.remainingLabel.text = [@"-" stringByAppendingString:VPClock(self.item.duration)];
+    self.remainingLabel.text = VPRemainingClock(0, self.item.duration);
+    self.scrubBar.progress = 0;
     self.scrubBar.scrubEnabled = self.engine.duration > 0;
     self.endedOverlay.hidden = YES;
     self.failedOverlay.hidden = YES;

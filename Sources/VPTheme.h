@@ -22,7 +22,14 @@ NS_ASSUME_NONNULL_BEGIN
 
 @end
 
+/// 总时长显示：四舍五入到整秒，用于详情页、列表和总时长。
 NSString *VPClock(double seconds);
+/// 播放位置显示：向下取整，避免 0.5 秒就提前跳到 0:01。
+NSString *VPElapsedClock(double seconds);
+/// 剩余时间显示：按“总时长 - 已播放秒数”计算，到 0 显示 0:00；
+/// 总时长未知时返回 --:--，避免加载中显示 -0:00。
+NSString *VPRemainingClock(double current, double duration);
+/// 拖动 HUD 的带符号增量；不足 1 秒时保留一位小数，避免显示 +0:00。
 NSString *VPSignedClock(double seconds);
 NSString *VPFileSize(long long bytes);
 
