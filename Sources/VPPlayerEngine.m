@@ -230,7 +230,11 @@ static NSString *VPStatusName(VPPlayerStatus status) {
         [self replay];
         return;
     }
-    if (_player.isPlaying) {
+    // 不能看 _player.isPlaying：VLC 的状态是异步的，快速连点时它还没翻转，
+    // 第二次点击会被当成又一次暂停/又一次播放，视频要等好几轮状态切换才响应。
+    // 以我们自己的 status 为准，点一下就是一次明确的意图。
+    BOOL shouldPause = (self.status == VPPlayerStatusPlaying || self.status == VPPlayerStatusOpening);
+    if (shouldPause) {
         [_player pause];
         self.status = VPPlayerStatusPaused;
     } else {
@@ -565,9 +569,11 @@ static NSString *VPStatusName(VPPlayerStatus status) {
 }
 
 - (void)applyPlaybackPreferences {
-    _player.rate = self.speed;
-    _player.audio.volume = self.volume;
-    _player.audio.muted = self.muted;
+    // 恢复播放时无脑重设 rate / 音量会让 VLC 重新同步时钟和音频输出，
+    // 表现就是声音和画面晚半秒才回来。只在真的变了才设。
+    if (fabsf(_player.rate - self.speed) > 0.01f) { _player.rate = self.speed; }
+    if (fabsf(_player.audio.volume - self.volume) > 0.005f) { _player.audio.volume = self.volume; }
+    if (_player.audio.muted != self.muted) { _player.audio.muted = self.muted; }
 }
 
 @end

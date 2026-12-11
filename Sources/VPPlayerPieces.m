@@ -204,10 +204,11 @@
     [self ensurePreviewPlayer];
     __weak typeof(self) weakSelf = self;
     [self.snapshotTimer invalidate];
-    self.snapshotTimer = [NSTimer scheduledTimerWithTimeInterval:1.5 repeats:NO block:^(NSTimer *timer) {
+    self.snapshotTimer = [NSTimer scheduledTimerWithTimeInterval:2.5 repeats:NO block:^(NSTimer *timer) {
         __strong typeof(weakSelf) self2 = weakSelf;
         if (!self2 || self2.previewPlayerReady || !self2.generating) { return; }
-        VPLogLine(@"Preview", @"预览播放器启动超时，退回缩略器");
+        VPLogLine(@"Preview", @"预览播放器启动超时，本次播放退回缩略器");
+        [self2 shutdown];   // 起不来就彻底放弃，别让后面每次预览都白等
         [self2 startVLCThumbnailerForSeconds:self2.generationSeconds];
     }];
 }
@@ -218,11 +219,18 @@
     if (self.previewPlayer || self.previewPlayerStarting) { return; }
     self.previewPlayerStarting = YES;
 
-    UIWindow *window = UIApplication.sharedApplication.windows.firstObject;
+    UIView *host = self.hostView;
+    if (!host) { host = UIApplication.sharedApplication.windows.firstObject; }
+    if (!host) {
+        self.previewPlayerFailed = YES;
+        VPLogLine(@"Preview", @"预览播放器没有可挂载的视图，退回缩略器");
+        if (self.generating) { [self startVLCThumbnailerForSeconds:self.generationSeconds]; }
+        return;
+    }
     UIView *drawable = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 2, 2)];
     drawable.alpha = 0.01;
     drawable.userInteractionEnabled = NO;
-    [window addSubview:drawable];
+    [host addSubview:drawable];
 
     VLCMedia *media = [VLCMedia mediaWithURL:self.url];
     [media addOption:@":no-audio"];
@@ -241,6 +249,7 @@
     dispatch_async(dispatch_get_main_queue(), ^{
         if (notification.object != self.previewPlayer) { return; }
         VLCMediaPlayerState state = self.previewPlayer.state;
+        VPLogLine(@"Preview", @"预览器状态 %ld", (long)state);
         if (state == VLCMediaPlayerStatePlaying) {
             if (!self.previewPlayerReady) {
                 [self.previewPlayer pause];

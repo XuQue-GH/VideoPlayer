@@ -17,6 +17,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)prefetchFramesForDuration:(double)duration fromTime:(double)current;
 /// 关播放页时收掉常驻预览播放器（内部丢后台释放）
 - (void)shutdown;
+/// 预览播放器要挂在这个视图上才能建出视频输出（传播放页的 view）
+@property (nonatomic, weak, nullable) UIView *hostView;
 
 @end
 

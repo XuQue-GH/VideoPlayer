@@ -895,6 +895,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 }
 
 - (void)playTapped {
+    VPLogLine(@"PlayerUI", @"点播放/暂停，当前状态 %ld", (long)self.engine.status);
     [self.engine togglePlay];
     [self showControlsTemporarily];
 }
@@ -1189,6 +1190,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 /// 视频尺寸和时长可能要到真正解码后才知道（MKV 之类 AVFoundation 读不出来），
 /// 拿到后同步给预览：竖屏视频显示竖屏小窗，VLC 取帧也需要时长算位置。
 - (void)loadPreviewPlaceholder {
+    self.preview.hostView = self.view;
     __weak typeof(self) weakSelf = self;
     VPVideoItem *item = self.item;
     [[VPLibrary shared] thumbnailForItem:item completion:^(UIImage *image) {
