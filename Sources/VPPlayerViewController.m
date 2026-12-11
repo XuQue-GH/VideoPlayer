@@ -420,7 +420,8 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     self.loopButton = [self utilityButtonSymbol:nil title:@"循环" subtitle:nil];
     [self applyLoopIcon];
     [self.loopButton addTarget:self action:@selector(loopTapped) forControlEvents:UIControlEventTouchUpInside];
-    self.listButton = [self utilityButtonSymbol:@"list.bullet" title:@"列表" subtitle:nil];
+    self.listButton = [self utilityButtonSymbol:nil title:@"列表" subtitle:nil];
+    [self applyListIcon];
     [self.listButton addTarget:self action:@selector(listTapped) forControlEvents:UIControlEventTouchUpInside];
 
     UIStackView *utilities = [[UIStackView alloc] initWithArrangedSubviews:@[
@@ -708,6 +709,10 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 
 - (void)applyLoopIcon {
     [self applyIconNamed:@"VPLoopIcon" toButton:self.loopButton];
+}
+
+- (void)applyListIcon {
+    [self applyIconNamed:@"VPListIcon" toButton:self.listButton];
 }
 
 - (UIButton *)utilityButtonSymbol:(NSString * _Nullable)symbol title:(NSString *)title subtitle:(NSString *)subtitle {
