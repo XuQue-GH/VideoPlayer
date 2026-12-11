@@ -844,6 +844,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 }
 
 - (void)handleScrubToRatio:(double)ratio began:(BOOL)began {
+    [self.preview noteUserInteraction];
     double duration = self.engine.duration > 0 ? self.engine.duration : self.item.duration;
     if (duration <= 0) { return; }
     double target = MIN(MAX(ratio * duration, 0), duration);
@@ -896,6 +897,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 
 - (void)playTapped {
     VPLogLine(@"PlayerUI", @"点播放/暂停，当前状态 %ld", (long)self.engine.status);
+    [self.preview noteUserInteraction];
     [self.engine togglePlay];
     [self showControlsTemporarily];
 }

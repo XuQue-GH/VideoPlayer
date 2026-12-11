@@ -22,6 +22,7 @@
 @property (nonatomic) double generationSeconds;
 @property (nonatomic) NSInteger generationKey;
 @property (nonatomic, strong) NSMutableArray<NSNumber *> *prefetchQueue;
+@property (nonatomic, strong) NSDate *lastInteraction;
 // 常驻预览播放器：只给 MKV 这类 AVFoundation 打不开的文件用。
 // 打开一次文件后靠 seek + 截图取帧，单帧几百毫秒，比每次重建 VLCMediaThumbnailer 快得多。
 @property (nonatomic, strong) VLCMediaPlayer *previewPlayer;
@@ -51,6 +52,9 @@
             _generator.requestedTimeToleranceAfter = CMTimeMakeWithSeconds(0.25, 600);
         }
         _cache = [NSMutableDictionary dictionary];
+        // 常驻预览播放器在这台机器上始终起不来（VLC 状态停在 Buffering，2.5 秒超时），
+        // 还会多占一个解码器和内存，先停用，统一走缩略器 + 后台铺帧。
+        _previewPlayerFailed = YES;
         _aspectRatio = [self computeAspectRatio];
     }
     return self;
@@ -98,6 +102,10 @@
 
 /// MKV 这类只能靠 VLC 取帧的文件，进播放页后先在后台把整条进度铺一遍（2 秒一帧，最多 24 帧），
 /// 拖动时优先命中附近已解好的帧，体感就不再是一格一格等。
+- (void)noteUserInteraction {
+    self.lastInteraction = [NSDate date];
+}
+
 - (void)prefetchFramesForDuration:(double)duration fromTime:(double)current {
     if (!self.usesVLC || duration <= 0.5) { return; }
     // 一秒一帧，最多 120 帧；从当前播放位置向两边扩散，手最容易拖到的地方先铺好
@@ -121,6 +129,14 @@
 
 - (void)pumpPrefetch {
     if (self.generating || self.pendingCompletion || self.prefetchQueue.count == 0) { return; }
+    // 用户刚点过播放/暂停或正在拖动时，铺帧让路，别和主解码抢资源
+    if (self.lastInteraction && [[NSDate date] timeIntervalSinceDate:self.lastInteraction] < 2.5) {
+        __weak typeof(self) weakSelf = self;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [weakSelf pumpPrefetch];
+        });
+        return;
+    }
     NSNumber *target = self.prefetchQueue.firstObject;
     NSInteger key = (NSInteger)llround(target.doubleValue * 2.0);
     if (self.cache[@(key)]) {

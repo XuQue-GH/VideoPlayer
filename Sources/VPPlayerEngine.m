@@ -537,6 +537,7 @@ static NSString *VPStatusName(VPPlayerStatus status) {
                 }
                 break;
             case VLCMediaPlayerStatePlaying:
+                VPLogLine(@"Player", @"播放中 rate=%.2f 音量=%d", self->_player.rate, self->_player.audio.volume);
                 if (!self->_loggedVideoOut) {
                     self->_loggedVideoOut = YES;
                     CGSize videoSize = self->_player.videoSize;
@@ -577,11 +578,10 @@ static NSString *VPStatusName(VPPlayerStatus status) {
 }
 
 - (void)applyPlaybackPreferences {
-    // 恢复播放时无脑重设 rate / 音量会让 VLC 重新同步时钟和音频输出，
-    // 表现就是声音和画面晚半秒才回来。只在真的变了才设。
-    if (fabsf(_player.rate - self.speed) > 0.01f) { _player.rate = self.speed; }
-    if (_player.audio.volume != self.volume) { _player.audio.volume = self.volume; }
-    if (_player.audio.muted != self.muted) { _player.audio.muted = self.muted; }
+    // 这里什么都不要做。
+    // 暂停后 VLC 的 rate 读出来可能是 0，这里一旦重设成 1.0，
+    // libvlc 会当成一次变速：时钟重置、解码器重排，约 1 秒后进入 Buffering，
+    // 声音和画面就是这时候晚回来的。倍速/音量/静音都由 setter 负责，恢复播放时不需要补设。
 }
 
 @end
