@@ -76,7 +76,6 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 @property (nonatomic) BOOL controlsVisible;
 @property (nonatomic) BOOL locked;
 @property (nonatomic) BOOL didPrefetchFrames;
-@property (nonatomic) BOOL didRestoreProgress;
 @property (nonatomic) BOOL didStartPlayback;
 
 // 拖动状态
@@ -960,6 +959,11 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 
 #pragma mark - 播放列表
 
+- (void)listTapped {
+    [self showControlsTemporarily];
+    [self presentPlaylist];
+}
+
 - (void)presentPlaylist {
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"播放列表" message:nil preferredStyle:UIAlertControllerStyleActionSheet];
     for (NSUInteger i = 0; i < self.items.count; i++) {
@@ -1018,7 +1022,6 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 
     self.item = self.items[self.index];
     self.didPrefetchFrames = NO;
-    self.didRestoreProgress = NO;
     self.didStartPlayback = YES;
     self.titleLabel.text = self.item.name;
 
@@ -1036,9 +1039,6 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 
 - (void)startEngineRestoringProgress {
     [self.engine attachView:self.surface];
-    self.preview = [[VPPreviewGenerator alloc] initWithURL:self.item.url];
-    self.scrubBar.videoAspectRatio = self.preview.aspectRatio;
-    [self loadPreviewPlaceholder];
     self.didPrefetchFrames = NO;
     self.titleLabel.text = self.item.name;
 

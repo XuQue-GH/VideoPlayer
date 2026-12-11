@@ -1,11 +1,11 @@
-# 视频播放器 1.0.28
+# 视频播放器 1.0.29
 
-一个完全离线的本地视频播放器，Objective-C + UIKit 写成，播放内核用 MobileVLCKit 3.7.5。
+一个完全离线的本地视频播放器，Objective-C + UIKit 写成，播放内核用 MobileVLCKit 3.3.16.3。
 面向 iOS 16.0 及以上，未签名 IPA 通过 TrollStore 安装。
 
 - Bundle ID：`com.personal.videoplayer`
 - 桌面名称：视频播放器
-- 版本：1.0.28 (29)
+- 版本：1.0.29 (30)
 - 网络：除「从相册导入」时由系统从 iCloud 下载原片外，不发起任何请求、不上传内容、不申请本地网络权限、不接统计 / 崩溃 SDK
 
 ## 1.0 能做什么
@@ -79,7 +79,7 @@ build.sh                     交叉编译脚本
 
 - iPhoneOS16.5.sdk
 - clang + ld64.lld（LLVM 17 或 Swift 5.8 工具链自带）
-- `MobileVLCKit.framework`（3.7.5，来自 CocoaPods 的 `MobileVLCKit-3.7.5-a213fd11-6de05adc.tar.xz`）
+- `MobileVLCKit.framework`（3.3.16.3，来自 `/home/user/vlc-3.3.16`）
 
 ```bash
 VLC_FRAMEWORK=/opt/vlc/MobileVLCKit.framework SDK=/path/to/iPhoneOS16.5.sdk bash build.sh
@@ -99,6 +99,7 @@ VLC_FRAMEWORK=/opt/vlc/MobileVLCKit.framework SDK=/path/to/iPhoneOS16.5.sdk bash
 - 1.0.1 (2) 新增「从相册导入」：系统选择器免相册权限、iCloud 原片自动下载、逐项进度与取消；导入失败会说明原因
 - 1.0.2 (3) 新增诊断日志：启动环境、相册/文件导入每一步、播放状态与错误、崩溃标记；设置里可复制或导出
 - 1.0.3 (4) 双击与 ±按钮步长改为 5 秒；播放页工具按钮文案 9pt → 11pt（对齐 HIG 最小字号）
+- 1.0.29 (30) 修复播放页「列表」按钮无响应：1.0.28 移除音轨时误删了按钮绑定的 `listTapped` 方法，现恢复；同时去掉打开/切换视频时重复创建两遍预览生成器的问题
 - 1.0.28 (29) 移除音轨功能：播放页不再有「音轨」按钮和选择面板，VLC/AVPlayer 两个引擎的音轨接口一并删除，视频始终播放文件默认音轨
 - 1.0.27 (28) 长按菜单移除「播放」「从头播放」，新增「详情」：文件名、格式、大小、时长、分辨率、修改/添加时间、上次看到、剩余、存储位置；分辨率对 MKV 走 VLC 轨道信息兜底
 - 1.0.26 (27) 修控件层挡住画面手势：控件显示时，画面空白处的单击/双击/长按/横拖也能正常响应；修「长按 2 倍速」开关不生效；操作区域示意图按真实行为修正
