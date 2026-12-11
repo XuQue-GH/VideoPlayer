@@ -19,7 +19,7 @@ typedef NS_ENUM(NSInteger, VPFitMode) {
     VPFitModeFill        // 铺满，裁掉边缘
 };
 
-/// 对 MobileVLCKit 的一层薄封装：状态机、续播提示、按比例适配、音轨字幕。
+/// 对 MobileVLCKit 的一层薄封装：状态机、续播提示、按比例适配、音轨。
 /// 已知的 VLC 坑都在这里处理（播完 seek 需重建 media、开屏时间戳乱跳等）。
 @interface VPPlayerEngine : NSObject
 
@@ -68,20 +68,11 @@ typedef NS_ENUM(NSInteger, VPFitMode) {
 - (void)pauseForBackground;
 - (void)reactivateAudio;
 
-/// 音轨 / 字幕（返回空数组表示该文件没有对应轨道）
+/// 音轨（返回空数组表示该文件没有对应轨道）
 - (NSArray<NSString *> *)audioTrackNames;
 - (NSArray<NSNumber *> *)audioTrackIndexes;
 - (int)currentAudioTrackIndex;
 - (void)selectAudioTrackIndex:(int)index;
-
-- (NSArray<NSString *> *)subtitleTrackNames;
-- (NSArray<NSNumber *> *)subtitleTrackIndexes;
-- (int)currentSubtitleTrackIndex;
-- (void)selectSubtitleTrackIndex:(int)index;
-
-/// 自动匹配同目录同名 .srt/.ass/.ssa/.vtt；返回载入的字幕文件名，没有则 nil
-- (nullable NSString *)loadSidecarSubtitle;
-- (BOOL)addExternalSubtitleURL:(NSURL *)url;
 
 @end
 

@@ -104,7 +104,7 @@
 
 - (VLCMedia *)freshMedia {
     VLCMedia *media = [VLCMedia mediaWithURL:_url];
-    // 纯本地播放：不让 VLC 去碰网络相关的模块，也避免它弹标题字幕遮挡画面。
+    // 纯本地播放：不让 VLC 去碰网络相关的模块，也避免它弹标题遮挡画面。
     [media addOption:@":no-video-title-show"];
     return media;
 }
@@ -456,44 +456,6 @@ static NSString *VPStatusName(VPPlayerStatus status) {
 
 - (void)selectAudioTrackIndex:(int)index {
     _player.currentAudioTrackIndex = index;
-}
-
-- (NSArray<NSString *> *)subtitleTrackNames {
-    return _player.videoSubTitlesNames ?: @[];
-}
-
-- (NSArray<NSNumber *> *)subtitleTrackIndexes {
-    return _player.videoSubTitlesIndexes ?: @[];
-}
-
-- (int)currentSubtitleTrackIndex {
-    return _player.currentVideoSubTitleIndex;
-}
-
-- (void)selectSubtitleTrackIndex:(int)index {
-    _player.currentVideoSubTitleIndex = index;
-}
-
-- (NSString *)loadSidecarSubtitle {
-    NSString *directory = _url.URLByDeletingLastPathComponent.path;
-    NSString *base = _url.lastPathComponent.stringByDeletingPathExtension;
-    NSArray<NSString *> *extensions = @[@"srt", @"ass", @"ssa", @"vtt", @"sub"];
-    NSFileManager *fm = [NSFileManager defaultManager];
-    for (NSString *ext in extensions) {
-        NSString *path = [directory stringByAppendingPathComponent:[NSString stringWithFormat:@"%@.%@", base, ext]];
-        if ([fm fileExistsAtPath:path]) {
-            [_player addPlaybackSlave:[NSURL fileURLWithPath:path] type:VLCMediaPlaybackSlaveTypeSubtitle enforce:YES];
-            return path.lastPathComponent;
-        }
-    }
-    return nil;
-}
-
-- (BOOL)addExternalSubtitleURL:(NSURL *)url {
-    BOOL scoped = [url startAccessingSecurityScopedResource];
-    int result = [_player addPlaybackSlave:url type:VLCMediaPlaybackSlaveTypeSubtitle enforce:YES];
-    if (scoped) { [url stopAccessingSecurityScopedResource]; }
-    return result == 0;
 }
 
 #pragma mark - 定时刷新

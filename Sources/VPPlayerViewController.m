@@ -9,7 +9,6 @@ static const double kVPSeekStep = 5.0;
 #import "VPTheme.h"
 #import <AVFoundation/AVFoundation.h>
 #import <MediaPlayer/MediaPlayer.h>
-#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 typedef NS_ENUM(NSInteger, VPLoopMode) {
     VPLoopModeOff = 0,
@@ -23,7 +22,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     VPDragAxisVertical
 };
 
-@interface VPPlayerViewController () <UIGestureRecognizerDelegate, UIDocumentPickerDelegate>
+@interface VPPlayerViewController () <UIGestureRecognizerDelegate>
 
 @property (nonatomic, strong) NSArray<VPVideoItem *> *items;
 @property (nonatomic) NSInteger index;
@@ -50,7 +49,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 @property (nonatomic, strong) UIButton *speedButton;
 @property (nonatomic, strong) UIButton *fitButton;
 @property (nonatomic, strong) UIButton *loopButton;
-@property (nonatomic, strong) UIButton *subtitleButton;
+@property (nonatomic, strong) UIButton *audioButton;
 @property (nonatomic, strong) UIButton *listButton;
 @property (nonatomic, strong) UIButton *lockButton;
 @property (nonatomic, strong) UIButton *unlockButton;
@@ -66,7 +65,6 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 
 @property (nonatomic) BOOL controlsVisible;
 @property (nonatomic) BOOL locked;
-@property (nonatomic) BOOL sidecarChecked;
 @property (nonatomic) BOOL didPrefetchFrames;
 @property (nonatomic) BOOL didRestoreProgress;
 @property (nonatomic) BOOL didStartPlayback;
@@ -151,7 +149,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 
 - (void)viewWillDisappear:(BOOL)animated {
     [super viewWillDisappear:animated];
-    // 弹字幕选择器、文件选择器也会走这里，不能顺手把播放停掉。
+    // 弹音轨选择器、播放列表也会走这里，不能顺手把播放停掉。
     if (self.isBeingDismissed || self.navigationController.isBeingDismissed) {
         VPLogLine(@"PlayerUI", @"关闭播放页 %@", self.item.name);
         [self saveProgress];
@@ -413,13 +411,14 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     [self.fitButton addTarget:self action:@selector(fitTapped) forControlEvents:UIControlEventTouchUpInside];
     self.loopButton = [self utilityButtonSymbol:@"repeat" title:@"循环" subtitle:nil];
     [self.loopButton addTarget:self action:@selector(loopTapped) forControlEvents:UIControlEventTouchUpInside];
-    self.subtitleButton = [self utilityButtonSymbol:@"captions.bubble" title:@"字幕" subtitle:nil];
-    [self.subtitleButton addTarget:self action:@selector(subtitleTapped) forControlEvents:UIControlEventTouchUpInside];
+    self.audioButton = [self utilityButtonSymbol:@"waveform" title:@"音轨" subtitle:nil];
+    self.audioButton.hidden = YES;
+    [self.audioButton addTarget:self action:@selector(audioTapped) forControlEvents:UIControlEventTouchUpInside];
     self.listButton = [self utilityButtonSymbol:@"list.bullet" title:@"列表" subtitle:nil];
     [self.listButton addTarget:self action:@selector(listTapped) forControlEvents:UIControlEventTouchUpInside];
 
     UIStackView *utilities = [[UIStackView alloc] initWithArrangedSubviews:@[
-        self.speedButton, self.fitButton, self.loopButton, self.subtitleButton, self.listButton
+        self.speedButton, self.fitButton, self.loopButton, self.audioButton, self.listButton
     ]];
     utilities.translatesAutoresizingMaskIntoConstraints = NO;
     utilities.axis = UILayoutConstraintAxisHorizontal;
@@ -962,8 +961,8 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     [self showControlsTemporarily];
 }
 
-- (void)subtitleTapped {
-    [self showSubtitleSheet];
+- (void)audioTapped {
+    [self presentAudioSheet];
     [self showControlsTemporarily];
 }
 
@@ -971,48 +970,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     [self presentPlaylist];
 }
 
-#pragma mark - 字幕
-
-- (void)showSubtitleSheet {
-    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"字幕与音轨"
-                                                                   message:nil
-                                                            preferredStyle:UIAlertControllerStyleActionSheet];
-
-    NSArray<NSString *> *subs = [self.engine subtitleTrackNames];
-    NSArray<NSNumber *> *subIndexes = [self.engine subtitleTrackIndexes];
-    int current = [self.engine currentSubtitleTrackIndex];
-
-    [sheet addAction:[UIAlertAction actionWithTitle:(current <= 0 ? @"✓ 关闭字幕" : @"关闭字幕")
-                                              style:UIAlertActionStyleDefault
-                                            handler:^(UIAlertAction *action) {
-        [self.engine selectSubtitleTrackIndex:-1];
-    }]];
-
-    for (NSUInteger i = 0; i < subs.count; i++) {
-        int index = subIndexes[i].intValue;
-        NSString *title = subs[i];
-        if (index == current) { title = [@"✓ " stringByAppendingString:title]; }
-        [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-            [self.engine selectSubtitleTrackIndex:index];
-        }]];
-    }
-
-    [sheet addAction:[UIAlertAction actionWithTitle:@"从文件添加字幕…" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-        [self presentSubtitleImporter];
-    }]];
-
-    NSArray<NSString *> *audios = [self.engine audioTrackNames];
-    if (audios.count > 1) {
-        [sheet addAction:[UIAlertAction actionWithTitle:@"切换音轨…" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-            [self presentAudioSheet];
-        }]];
-    }
-
-    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-    sheet.popoverPresentationController.sourceView = self.subtitleButton;
-    sheet.popoverPresentationController.sourceRect = self.subtitleButton.bounds;
-    [self presentViewController:sheet animated:YES completion:nil];
-}
+#pragma mark - 音轨
 
 - (void)presentAudioSheet {
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"音轨" message:nil preferredStyle:UIAlertControllerStyleActionSheet];
@@ -1029,26 +987,6 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     }
     [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
     [self presentViewController:sheet animated:YES completion:nil];
-}
-
-- (void)presentSubtitleImporter {
-    UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[
-        [UTType typeWithFilenameExtension:@"srt"],
-        [UTType typeWithFilenameExtension:@"ass"],
-        [UTType typeWithFilenameExtension:@"ssa"],
-        [UTType typeWithFilenameExtension:@"vtt"]
-    ] asCopy:YES];
-    picker.delegate = self;
-    picker.allowsMultipleSelection = NO;
-    [self presentViewController:picker animated:YES completion:nil];
-}
-
-- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
-    NSURL *url = urls.firstObject;
-    if (!url) { return; }
-    BOOL ok = [self.engine addExternalSubtitleURL:url];
-    [self flashIcon:(ok ? @"captions.bubble.fill" : @"exclamationmark.triangle.fill")
-               text:(ok ? @"字幕已加载" : @"字幕加载失败")];
 }
 
 #pragma mark - 播放列表
@@ -1085,23 +1023,8 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 
 #pragma mark - 引擎装载
 
-/// 同目录有同名外挂字幕时仍交给 VLC（AVPlayer 引擎不带外挂字幕能力）
-static BOOL VPHasSidecarSubtitle(NSURL *url) {
-    NSString *base = url.URLByDeletingPathExtension.lastPathComponent;
-    NSString *dir = url.URLByDeletingLastPathComponent.path;
-    NSArray<NSString *> *files = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:dir error:NULL];
-    NSSet<NSString *> *exts = [NSSet setWithObjects:@"srt", @"ass", @"ssa", @"vtt", nil];
-    for (NSString *name in files) {
-        if (![exts containsObject:name.pathExtension.lowercaseString]) { continue; }
-        if ([[name stringByDeletingPathExtension] caseInsensitiveCompare:base] == NSOrderedSame) {
-            return YES;
-        }
-    }
-    return NO;
-}
-
 - (VPPlayerEngine *)makeEngineForItem:(VPVideoItem *)item {
-    BOOL useAV = [VPAVPlayerEngine canPlayURL:item.url] && !VPHasSidecarSubtitle(item.url);
+    BOOL useAV = [VPAVPlayerEngine canPlayURL:item.url];
     VPLogLine(@"Player", @"引擎=%@", useAV ? @"AVPlayer" : @"VLC");
     VPPlayerEngine *engine = useAV ? [[VPAVPlayerEngine alloc] initWithURL:item.url]
                                    : [[VPPlayerEngine alloc] initWithURL:item.url];
@@ -1125,7 +1048,6 @@ static BOOL VPHasSidecarSubtitle(NSURL *url) {
     [self.surface.subviews makeObjectsPerformSelector:@selector(removeFromSuperview)];
 
     self.item = self.items[self.index];
-    self.sidecarChecked = NO;
     self.didPrefetchFrames = NO;
     self.didRestoreProgress = NO;
     self.didStartPlayback = YES;
@@ -1189,15 +1111,6 @@ static BOOL VPHasSidecarSubtitle(NSURL *url) {
     if (status == VPPlayerStatusPlaying && !self.didPrefetchFrames) {
         self.didPrefetchFrames = YES;
         [self.preview prefetchFramesForDuration:self.engine.duration fromTime:self.engine.currentTime];
-    }
-
-    if (status == VPPlayerStatusPlaying && !self.sidecarChecked) {
-        self.sidecarChecked = YES;
-        NSString *loaded = [self.engine loadSidecarSubtitle];
-        if (loaded.length > 0) {
-            [self flashIcon:@"captions.bubble.fill" text:[NSString stringWithFormat:@"已加载字幕 %@", loaded]];
-            [self refreshUtilityButtons];
-        }
     }
 
     if (status == VPPlayerStatusPlaying) {
@@ -1327,8 +1240,7 @@ static BOOL VPHasSidecarSubtitle(NSURL *url) {
                         title:[self loopText]
                      subtitle:nil
                        active:(self.loopMode != VPLoopModeOff)];
-    BOOL hasSubtitle = ([self.engine currentSubtitleTrackIndex] > 0);
-    [self updateUtilityButton:self.subtitleButton symbol:@"captions.bubble" title:@"字幕" subtitle:nil active:hasSubtitle];
+    self.audioButton.hidden = ([self.engine audioTrackNames].count <= 1);
 }
 
 - (NSString *)speedText {

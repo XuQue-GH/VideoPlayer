@@ -445,47 +445,4 @@
     VPLogLine(@"Player", @"切换音轨(AV) %d", index);
 }
 
-- (NSArray<NSString *> *)subtitleTrackNames {
-    AVMediaSelectionGroup *group = [self legibleGroup];
-    NSMutableArray *names = [NSMutableArray array];
-    for (AVMediaSelectionOption *option in group.options) {
-        [names addObject:option.displayName ?: @"字幕"];
-    }
-    return names;
-}
-
-- (NSArray<NSNumber *> *)subtitleTrackIndexes {
-    NSMutableArray *indexes = [NSMutableArray array];
-    for (NSUInteger i = 0; i < [self subtitleTrackNames].count; i++) {
-        [indexes addObject:@(i + 1)];
-    }
-    return indexes;
-}
-
-- (int)currentSubtitleTrackIndex {
-    AVMediaSelectionGroup *group = [self legibleGroup];
-    AVMediaSelectionOption *option = [_avItem.currentMediaSelection selectedMediaOptionInMediaSelectionGroup:group];
-    NSUInteger index = [group.options indexOfObject:option];
-    return (index == NSNotFound) ? 0 : (int)index + 1;
-}
-
-- (void)selectSubtitleTrackIndex:(int)index {
-    AVMediaSelectionGroup *group = [self legibleGroup];
-    if (!group) { return; }
-    if (index <= 0) {
-        [_avItem selectMediaOption:nil inMediaSelectionGroup:group];
-        return;
-    }
-    NSUInteger i = (NSUInteger)(index - 1);
-    if (i >= group.options.count) { return; }
-    [_avItem selectMediaOption:group.options[i] inMediaSelectionGroup:group];
-}
-
-- (NSString *)loadSidecarSubtitle { return nil; }
-
-- (BOOL)addExternalSubtitleURL:(NSURL *)url {
-    VPLogLine(@"Player", @"AV 引擎不支持外挂字幕，忽略 %@", url.lastPathComponent);
-    return NO;
-}
-
 @end
