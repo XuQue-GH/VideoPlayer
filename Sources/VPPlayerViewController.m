@@ -663,7 +663,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
         // 胶囊：宽 94%、高 49%，两端全圆角
         UIBezierPath *pill = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(S * 0.03, S * 0.255, S * 0.94, S * 0.49)
                                                       cornerRadius:S * 0.245];
-        pill.lineWidth = S * 0.048;
+        pill.lineWidth = S * 0.034;
         [pill stroke];
 
         // 三角：快退指左，快进指右
