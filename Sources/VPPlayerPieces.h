@@ -15,6 +15,8 @@ NS_ASSUME_NONNULL_BEGIN
 /// completion 一定在主线程回调；取不到帧时 image 为 nil。
 - (void)requestPreviewAtTime:(double)seconds completion:(void (^)(UIImage * _Nullable image))completion;
 - (void)prefetchFramesForDuration:(double)duration fromTime:(double)current;
+/// 关播放页时收掉常驻预览播放器（内部丢后台释放）
+- (void)shutdown;
 
 @end
 

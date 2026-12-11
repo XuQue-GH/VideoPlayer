@@ -142,6 +142,12 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     [self setNeedsStatusBarAppearanceUpdate];
 }
 
+- (void)didReceiveMemoryWarning {
+    [super didReceiveMemoryWarning];
+    // 常驻预览解码器最占内存，先让路；后续预览退回缩略器
+    [self.preview shutdown];
+}
+
 - (void)viewWillDisappear:(BOOL)animated {
     [super viewWillDisappear:animated];
     // 弹字幕选择器、文件选择器也会走这里，不能顺手把播放停掉。
@@ -149,11 +155,13 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
         VPLogLine(@"PlayerUI", @"关闭播放页 %@", self.item.name);
         [self saveProgress];
         [self.engine stop];
+        [self.preview shutdown];
         [UIApplication sharedApplication].idleTimerDisabled = NO;
     }
 }
 
 - (void)dealloc {
+    [self.preview shutdown];
     [self.hideTimer invalidate];
     [self.hudTimer invalidate];
     [self.loadingTimer invalidate];

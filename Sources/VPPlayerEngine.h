@@ -2,6 +2,8 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+@class VLCMediaPlayer;
+
 typedef NS_ENUM(NSInteger, VPPlayerStatus) {
     VPPlayerStatusIdle = 0,
     VPPlayerStatusOpening,
@@ -40,6 +42,9 @@ typedef NS_ENUM(NSInteger, VPFitMode) {
 @property (nonatomic, copy, nullable) void (^onEnd)(void);
 
 - (void)loadURL:(NSURL *)url;
+
+/// 把播放器交给后台线程回收：MKV 在主线程释放会卡住，预览播放器同理。
++ (void)retirePlayer:(VLCMediaPlayer *)player;
 
 - (instancetype)initWithURL:(NSURL *)url;
 

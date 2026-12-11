@@ -3,10 +3,11 @@
 #import <AVFoundation/AVFoundation.h>
 #import "VPLog.h"
 #import <MobileVLCKit/MobileVLCKit.h>
+#import "VPPlayerEngine.h"
 
 #pragma mark - VPPreviewGenerator
 
-@interface VPPreviewGenerator () <VLCMediaThumbnailerDelegate>
+@interface VPPreviewGenerator () <VLCMediaThumbnailerDelegate, VLCMediaPlayerDelegate>
 @property (nonatomic, strong) AVURLAsset *asset;
 @property (nonatomic, strong) AVAssetImageGenerator *generator;
 @property (nonatomic, strong) NSMutableDictionary<NSNumber *, UIImage *> *cache;
@@ -21,6 +22,17 @@
 @property (nonatomic) double generationSeconds;
 @property (nonatomic) NSInteger generationKey;
 @property (nonatomic, strong) NSMutableArray<NSNumber *> *prefetchQueue;
+// 常驻预览播放器：只给 MKV 这类 AVFoundation 打不开的文件用。
+// 打开一次文件后靠 seek + 截图取帧，单帧几百毫秒，比每次重建 VLCMediaThumbnailer 快得多。
+@property (nonatomic, strong) VLCMediaPlayer *previewPlayer;
+@property (nonatomic, strong) UIView *previewDrawable;
+@property (nonatomic) BOOL previewPlayerStarting;
+@property (nonatomic) BOOL previewPlayerReady;
+@property (nonatomic) BOOL previewPlayerFailed;
+@property (nonatomic) BOOL awaitingSnapshot;
+@property (nonatomic) double snapshotSeconds;
+@property (nonatomic, strong) NSTimer *snapshotTimer;
+@property (nonatomic) NSInteger snapshotCounter;
 @end
 
 @implementation VPPreviewGenerator
@@ -180,6 +192,152 @@
     self.generationSeconds = seconds;
     self.generationKey = (NSInteger)llround(seconds * 2.0);
 
+    if (self.previewPlayerFailed) {
+        [self startVLCThumbnailerForSeconds:seconds];
+        return;
+    }
+    if (self.previewPlayerReady) {
+        [self requestSnapshotForSeconds:seconds];
+        return;
+    }
+
+    [self ensurePreviewPlayer];
+    __weak typeof(self) weakSelf = self;
+    [self.snapshotTimer invalidate];
+    self.snapshotTimer = [NSTimer scheduledTimerWithTimeInterval:1.5 repeats:NO block:^(NSTimer *timer) {
+        __strong typeof(weakSelf) self2 = weakSelf;
+        if (!self2 || self2.previewPlayerReady || !self2.generating) { return; }
+        VPLogLine(@"Preview", @"预览播放器启动超时，退回缩略器");
+        [self2 startVLCThumbnailerForSeconds:self2.generationSeconds];
+    }];
+}
+
+#pragma mark 常驻预览播放器
+
+- (void)ensurePreviewPlayer {
+    if (self.previewPlayer || self.previewPlayerStarting) { return; }
+    self.previewPlayerStarting = YES;
+
+    UIWindow *window = UIApplication.sharedApplication.windows.firstObject;
+    UIView *drawable = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 2, 2)];
+    drawable.alpha = 0.01;
+    drawable.userInteractionEnabled = NO;
+    [window addSubview:drawable];
+
+    VLCMedia *media = [VLCMedia mediaWithURL:self.url];
+    [media addOption:@":no-audio"];
+    VLCMediaPlayer *player = [[VLCMediaPlayer alloc] init];
+    player.delegate = self;
+    player.drawable = drawable;
+    player.media = media;
+    self.previewPlayer = player;
+    self.previewDrawable = drawable;
+    [player play];
+    VPLogLine(@"Preview", @"常驻预览播放器启动");
+}
+
+- (void)mediaPlayerStateChanged:(NSNotification *)notification {
+    if (notification.object != self.previewPlayer) { return; }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (notification.object != self.previewPlayer) { return; }
+        VLCMediaPlayerState state = self.previewPlayer.state;
+        if (state == VLCMediaPlayerStatePlaying) {
+            if (!self.previewPlayerReady) {
+                [self.previewPlayer pause];
+                self.previewPlayerReady = YES;
+                self.previewPlayerStarting = NO;
+                [self.snapshotTimer invalidate];
+                self.snapshotTimer = nil;
+                VPLogLine(@"Preview", @"预览播放器就绪");
+                if (self.generating) { [self requestSnapshotForSeconds:self.generationSeconds]; }
+            }
+        } else if (state == VLCMediaPlayerStateError) {
+            if (!self.previewPlayerFailed) {
+                self.previewPlayerFailed = YES;
+                VPLogLine(@"Preview", @"预览播放器报错，退回缩略器");
+                if (self.generating) { [self startVLCThumbnailerForSeconds:self.generationSeconds]; }
+            }
+        }
+    });
+}
+
+- (void)requestSnapshotForSeconds:(double)seconds {
+    self.snapshotSeconds = seconds;
+    self.awaitingSnapshot = YES;
+    [self.previewPlayer setTime:[VLCTime timeWithNumber:@(seconds * 1000.0)]];
+
+    [self attemptSnapshotWithRetries:6];
+}
+
+/// seek 之后 vout 需要一点时间刷出新画面，等播放器时间真的到位再截图，避免抓到上一帧
+- (void)attemptSnapshotWithRetries:(NSInteger)retries {
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.06 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        __strong typeof(weakSelf) self2 = weakSelf;
+        if (!self2 || !self2.awaitingSnapshot) { return; }
+
+        double current = self2.previewPlayer.time.intValue / 1000.0;
+        if (fabs(current - self2.snapshotSeconds) > 0.4 && retries > 0) {
+            [self2 attemptSnapshotWithRetries:retries - 1];
+            return;
+        }
+
+        NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:
+                          [NSString stringWithFormat:@"vp-snap-%ld.jpg", (long)self2.snapshotCounter++]];
+        [self2.previewPlayer saveVideoSnapshotAt:path withWidth:640 andHeight:0];
+
+        [self2.snapshotTimer invalidate];
+        self2.snapshotTimer = [NSTimer scheduledTimerWithTimeInterval:0.7 repeats:NO block:^(NSTimer *timer) {
+            __strong typeof(weakSelf) self3 = weakSelf;
+            if (!self3 || !self3.awaitingSnapshot) { return; }
+            self3.awaitingSnapshot = NO;
+            VPLogLine(@"Preview", @"预览播放器截图超时 %.1fs", self3.snapshotSeconds);
+            [self3 startVLCThumbnailerForSeconds:self3.snapshotSeconds];
+        }];
+    });
+}
+
+- (void)mediaPlayerSnapshot:(NSNotification *)notification {
+    if (notification.object != self.previewPlayer || !self.awaitingSnapshot) { return; }
+    UIImage *image = self.previewPlayer.lastSnapshot;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (!self.awaitingSnapshot) { return; }
+        self.awaitingSnapshot = NO;
+        [self.snapshotTimer invalidate];
+        self.snapshotTimer = nil;
+        if (image) {
+            VPLogLine(@"Preview", @"预览播放器截图 %.1fs %.0fx%.0f", self.snapshotSeconds, image.size.width, image.size.height);
+            [self finishVLCGenerationWithImage:image];
+        } else {
+            [self startVLCThumbnailerForSeconds:self.snapshotSeconds];
+        }
+    });
+}
+
+- (void)shutdown {
+    [self.snapshotTimer invalidate];
+    self.snapshotTimer = nil;
+    self.awaitingSnapshot = NO;
+    VLCMediaPlayer *player = self.previewPlayer;
+    self.previewPlayer = nil;
+    self.previewPlayerReady = NO;
+    if (player) {
+        player.delegate = nil;
+        player.drawable = nil;
+        [VPPlayerEngine retirePlayer:player];
+    }
+    [self.previewDrawable removeFromSuperview];
+    self.previewDrawable = nil;
+    self.previewPlayerFailed = YES;   // 收掉后本次播放不再重建，走缩略器兜底
+}
+
+- (void)dealloc {
+    [self shutdown];
+}
+
+- (void)startVLCThumbnailerForSeconds:(double)seconds {
+    self.generationSeconds = seconds;
+    self.generationKey = (NSInteger)llround(seconds * 2.0);
     VLCMedia *media = [VLCMedia mediaWithURL:self.url];
     VLCMediaThumbnailer *thumbnailer = [VLCMediaThumbnailer thumbnailerWithMedia:media andDelegate:self];
     thumbnailer.thumbnailWidth = 640;
