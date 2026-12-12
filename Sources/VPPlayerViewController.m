@@ -590,11 +590,14 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 
     UIButton *next = [UIButton buttonWithType:UIButtonTypeSystem];
     next.translatesAutoresizingMaskIntoConstraints = NO;
-    next.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+    next.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
     [next setTitle:@"下一个" forState:UIControlStateNormal];
     [next setImage:[UIImage systemImageNamed:@"forward.end.fill"] forState:UIControlStateNormal];
     next.tintColor = [VPTheme accent];
     next.configuration = nil;
+    next.backgroundColor = [UIColor colorWithWhite:1 alpha:0.12];
+    next.layer.cornerRadius = 22;
+    next.contentEdgeInsets = UIEdgeInsetsMake(0, 18, 0, 18);
     [next setTitleColor:[VPTheme accent] forState:UIControlStateNormal];
     [next addTarget:self action:@selector(nextTapped) forControlEvents:UIControlEventTouchUpInside];
     next.imageEdgeInsets = UIEdgeInsetsMake(0, -6, 0, 0);
@@ -612,6 +615,8 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     [NSLayoutConstraint activateConstraints:@[
         [replay.widthAnchor constraintEqualToConstant:62],
         [replay.heightAnchor constraintEqualToConstant:62],
+        [next.heightAnchor constraintEqualToConstant:44],
+        [next.widthAnchor constraintGreaterThanOrEqualToConstant:120],
         [stack.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:28],
         [stack.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-28],
         [stack.topAnchor constraintEqualToAnchor:card.topAnchor constant:24],
@@ -648,8 +653,8 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     retry.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
     [retry setTitleColor:[UIColor blackColor] forState:UIControlStateNormal];
     retry.backgroundColor = [UIColor whiteColor];
-    retry.layer.cornerRadius = 20;
-    retry.contentEdgeInsets = UIEdgeInsetsMake(10, 22, 10, 22);
+    retry.layer.cornerRadius = 22;
+    retry.contentEdgeInsets = UIEdgeInsetsMake(0, 26, 0, 26);
     [retry addTarget:self action:@selector(retryTapped) forControlEvents:UIControlEventTouchUpInside];
 
     UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[icon, title, message, retry]];
@@ -662,6 +667,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     [NSLayoutConstraint activateConstraints:@[
         [icon.widthAnchor constraintEqualToConstant:30],
         [icon.heightAnchor constraintEqualToConstant:30],
+        [retry.heightAnchor constraintGreaterThanOrEqualToConstant:44],
         [stack.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:24],
         [stack.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-24],
         [stack.topAnchor constraintEqualToAnchor:card.topAnchor constant:24],

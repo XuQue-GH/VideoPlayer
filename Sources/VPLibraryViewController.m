@@ -55,10 +55,6 @@
     [self buildImportOverlay];
 
     [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(libraryItemUpdated:)
-                                                 name:@"VPLibraryItemUpdated"
-                                               object:nil];
-    [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(albumsChanged:)
                                                  name:VPAlbumStoreDidChangeNotification
                                                object:nil];
@@ -329,11 +325,6 @@
     }
     if (visibleCount) { *visibleCount = count; }
     return best;
-}
-
-- (void)libraryItemUpdated:(NSNotification *)note {
-    [self.collectionView reloadData];
-    [self updateEmptyState];
 }
 
 - (void)albumsChanged:(NSNotification *)note {

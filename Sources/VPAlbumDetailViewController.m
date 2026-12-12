@@ -265,7 +265,18 @@
 }
 
 - (void)libraryItemUpdated:(NSNotification *)note {
-    [self reloadAlbumItems];
+    VPVideoItem *item = [note.object isKindOfClass:[VPVideoItem class]] ? note.object : nil;
+    if (!item) { return; }
+    // 兼容旧版本残留的「按时长排序」：排序会变，只能整表刷新。
+    if ([VPLibrary shared].sortMode == VPSortModeDuration) {
+        [self reloadAlbumItems];
+        return;
+    }
+    NSUInteger row = [self.items indexOfObjectIdenticalTo:item];
+    if (row == NSNotFound) { return; }
+    NSIndexPath *indexPath = [NSIndexPath indexPathForRow:(NSInteger)row inSection:0];
+    if (![[self.tableView indexPathsForVisibleRows] containsObject:indexPath]) { return; }
+    [self.tableView reloadRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationNone];
 }
 
 #pragma mark - 操作

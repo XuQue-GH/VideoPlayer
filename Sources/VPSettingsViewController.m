@@ -27,6 +27,7 @@ typedef NS_ENUM(NSInteger, VPSettingsSwitch) {
     self.tableView.indicatorStyle = UIScrollViewIndicatorStyleWhite;
 
     UIButton *close = [UIButton buttonWithType:UIButtonTypeSystem];
+    close.frame = CGRectMake(0, 0, 44, 44);
     [close setTitle:@"完成" forState:UIControlStateNormal];
     close.titleLabel.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
     [close addTarget:self action:@selector(doneTapped) forControlEvents:UIControlEventTouchUpInside];
@@ -111,7 +112,12 @@ typedef NS_ENUM(NSInteger, VPSettingsSwitch) {
         self.fitControl.selectedSegmentIndex = [[NSUserDefaults standardUserDefaults] integerForKey:@"vp.fitMode"];
         [self.fitControl addTarget:self action:@selector(fitChanged) forControlEvents:UIControlEventValueChanged];
         self.fitControl.selectedSegmentTintColor = [VPTheme cardRaised];
-        cell.accessoryView = self.fitControl;
+        // 分段控件默认只有 32pt 高；放进 44pt 容器，保证整块可点区域达到 HIG 要求。
+        UIView *fitContainer = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 190, 44)];
+        self.fitControl.frame = fitContainer.bounds;
+        self.fitControl.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        [fitContainer addSubview:self.fitControl];
+        cell.accessoryView = fitContainer;
     } else if (indexPath.section == 2) {
         if (indexPath.row == 0) {
             [self configureSwitchCell:cell title:@"双击左右跳 5 秒" tag:VPSettingsSwitchDoubleTap

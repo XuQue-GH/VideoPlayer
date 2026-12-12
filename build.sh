@@ -1,23 +1,29 @@
 #!/bin/bash
 # 在 Linux 上交叉编译 iOS App（Objective-C + UIKit + MobileVLCKit），产出未签名 IPA。
-# 依赖：/opt/swift58 里的 clang 与 ld64.lld、iPhoneOS16.5.sdk、MobileVLCKit.framework。
+# 依赖：clang 与 ld64.lld、iPhoneOS16.5.sdk、MobileVLCKit.framework。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 SDK="${SDK:-/home/user/ios-sdk/iPhoneOS16.5.sdk}"
-TOOLCHAIN="${TOOLCHAIN:-/opt/swift58/usr/bin}"
+TOOLCHAIN="${TOOLCHAIN:-/home/user/toolchain/root/usr/bin}"
 CLANG="${CLANG:-$TOOLCHAIN/clang}"
 LD64="${LD64:-$TOOLCHAIN/ld64.lld}"
 if [ ! -x "$CLANG" ]; then
-  for candidate in /usr/bin/clang-14 /usr/bin/clang; do
+  for candidate in "$TOOLCHAIN/clang-14" "$TOOLCHAIN/clang" /usr/bin/clang-14 /usr/bin/clang; do
     if [ -x "$candidate" ]; then CLANG="$candidate"; break; fi
   done
 fi
 if [ ! -x "$LD64" ]; then
-  for candidate in /usr/bin/ld64.lld-14 /usr/bin/ld64.lld; do
+  for candidate in "$TOOLCHAIN/ld64.lld-14" "$TOOLCHAIN/ld64.lld" /usr/bin/ld64.lld-14 /usr/bin/ld64.lld; do
     if [ -x "$candidate" ]; then LD64="$candidate"; break; fi
   done
 fi
+# apt 解包出来的 clang/lld 不在系统库路径里，构建时显式带上。
+for libdir in "$TOOLCHAIN/../lib/x86_64-linux-gnu" "$TOOLCHAIN/../lib/llvm-14/lib"; do
+  if [ -d "$libdir" ]; then
+    export LD_LIBRARY_PATH="$libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+  fi
+done
 if [ ! -x "$CLANG" ] || [ ! -x "$LD64" ]; then
   echo "找不到可用的 clang 或 ld64.lld，请设置 TOOLCHAIN/CLANG/LD64" >&2
   exit 1
@@ -25,8 +31,8 @@ fi
 VLC_FRAMEWORK="${VLC_FRAMEWORK:-/home/user/vlc-3.3.16/MobileVLCKit.framework}"
 APP_NAME="VideoPlayer"
 DISPLAY_NAME="视频播放器"
-VERSION="1.2.3"
-BUILD_NUMBER="68"
+VERSION="1.2.4"
+BUILD_NUMBER="69"
 
 BUILD_DIR="$ROOT/build"
 OBJ_DIR="$BUILD_DIR/obj"
@@ -95,6 +101,12 @@ fi
 
 if [ -d "$ROOT/Resources/Icons" ]; then
   cp "$ROOT/Resources/Icons/"*.png "$APP_DIR/" 2>/dev/null || true
+fi
+
+# Linux 上没有 ibtool，LaunchScreen.storyboardc 是预先编译好的空白启动屏；
+# 源码 LaunchScreen.storyboard 保留在 Resources 里，Mac 上可直接重新编译。
+if [ -d "$ROOT/Resources/LaunchScreen.storyboardc" ]; then
+  cp -R "$ROOT/Resources/LaunchScreen.storyboardc" "$APP_DIR/"
 fi
 
 echo "==> 打包 IPA"

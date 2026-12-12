@@ -11,6 +11,7 @@
 @property (nonatomic, strong) AVURLAsset *asset;
 @property (nonatomic, strong) AVAssetImageGenerator *generator;
 @property (nonatomic, strong) NSMutableDictionary<NSNumber *, UIImage *> *cache;
+@property (nonatomic, strong) NSMutableArray<NSNumber *> *cacheKeys;
 @property (nonatomic) double pendingSeconds;
 @property (nonatomic, copy) void (^pendingCompletion)(UIImage *);
 @property (nonatomic) BOOL generating;
@@ -36,7 +37,14 @@
 @property (nonatomic) double snapshotSeconds;
 @property (nonatomic, strong) NSTimer *snapshotTimer;
 @property (nonatomic) NSInteger snapshotCounter;
+
+- (void)storeCachedImage:(UIImage *)image forKey:(NSNumber *)key;
+- (void)clearCache;
 @end
+
+// 640×640 的预览帧解码后每张约 1.6 MB；限制 30 张，最坏约 48 MB。
+// 拖动只需要当前时间附近几秒的帧，没必要把整条视频都留在内存里。
+static const NSUInteger kVPPreviewCacheLimit = 30;
 
 @implementation VPPreviewGenerator
 
@@ -54,6 +62,7 @@
             _generator.requestedTimeToleranceAfter = CMTimeMakeWithSeconds(0.25, 600);
         }
         _cache = [NSMutableDictionary dictionary];
+        _cacheKeys = [NSMutableArray array];
         // 常驻预览播放器在这台机器上始终起不来（VLC 状态停在 Buffering，2.5 秒超时），
         // 还会多占一个解码器和内存，先停用，统一走缩略器 + 后台铺帧。
         _previewPlayerFailed = YES;
@@ -71,6 +80,27 @@
     CGFloat h = fabs(rect.size.height);
     if (w < 1 || h < 1) { return 16.0 / 9.0; }
     return w / h;
+}
+
+/// 按插入顺序淘汰旧帧，避免整表清空导致拖动时刚看过的位置又变黑。
+- (void)storeCachedImage:(UIImage *)image forKey:(NSNumber *)key {
+    if (!image || !key) { return; }
+    if (self.cache[key]) {
+        [self.cacheKeys removeObject:key];
+    }
+    self.cache[key] = image;
+    [self.cacheKeys addObject:key];
+    while (self.cacheKeys.count > kVPPreviewCacheLimit) {
+        NSNumber *oldest = self.cacheKeys.firstObject;
+        if (!oldest) { break; }
+        [self.cacheKeys removeObjectAtIndex:0];
+        [self.cache removeObjectForKey:oldest];
+    }
+}
+
+- (void)clearCache {
+    [self.cache removeAllObjects];
+    [self.cacheKeys removeAllObjects];
 }
 
 /// 拖动时每秒会来几十次请求，不能每次都排进队列——那样解码永远追不上手指，
@@ -179,8 +209,7 @@
             if (!self2 || self2.generationEpoch != epoch) { return; }
             self2.generating = NO;
             if (ui) {
-                if (self2.cache.count > 80) { [self2.cache removeAllObjects]; }
-                self2.cache[@(key)] = ui;
+                [self2 storeCachedImage:ui forKey:@(key)];
                 if (!self2.loggedFirstSuccess) {
                     self2.loggedFirstSuccess = YES;
                     VPLogLine(@"Preview", @"首帧成功 %.2fs %.0fx%.0f", seconds, ui.size.width, ui.size.height);
@@ -347,6 +376,7 @@
     self.generating = NO;
     self.pendingCompletion = nil;
     self.pendingSeconds = 0;
+    [self clearCache];
     [self.prefetchQueue removeAllObjects];
     [self.generator cancelAllCGImageGeneration];
     self.activeThumbnailer.delegate = nil;
@@ -418,8 +448,7 @@
     double seconds = self.generationSeconds;
     NSInteger key = self.generationKey;
     if (image) {
-        if (self.cache.count > 160) { [self.cache removeAllObjects]; }
-        self.cache[@(key)] = image;
+        [self storeCachedImage:image forKey:@(key)];
         if (!self.loggedFirstSuccess) {
             self.loggedFirstSuccess = YES;
             VPLogLine(@"Preview", @"VLC 首帧成功 %.2fs %.0fx%.0f", seconds, image.size.width, image.size.height);

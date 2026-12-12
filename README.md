@@ -1,11 +1,11 @@
-# 视频播放器 1.2.3
+# 视频播放器 1.2.4
 
 一个本地视频播放器，Objective-C + UIKit 写成，播放内核用 MobileVLCKit 3.3.16.3；播放本身完全离线，投屏调用系统 AirPlay。
 面向 iOS 16.0 及以上，未签名 IPA 通过 TrollStore 安装。
 
 - Bundle ID：`com.personal.videoplayer`
 - 桌面名称：视频播放器
-- 版本：1.2.3 (68)
+- 版本：1.2.4 (69)
 - 网络：除「从相册导入」时由系统从 iCloud 下载原片外，App 不自行发起请求、不上传内容、不接统计 / 崩溃 SDK；AirPlay 由系统路由处理，App 不扫描局域网
 
 ## 现在能做什么
@@ -76,6 +76,8 @@ Sources/
 Resources/
   Info.plist
   Icons/                     App 图标
+  LaunchScreen.storyboard    启动屏源码（Mac 上可用 Xcode 重新编译）
+  LaunchScreen.storyboardc   Linux 构建用的预编译启动屏
 build.sh                     交叉编译脚本
 ```
 
@@ -91,7 +93,7 @@ build.sh                     交叉编译脚本
 VLC_FRAMEWORK=/opt/vlc/MobileVLCKit.framework SDK=/path/to/iPhoneOS16.5.sdk bash build.sh
 ```
 
-输出 `视频播放器-1.2.3.ipa`（未签名）。TrollStore 直接安装即可。
+输出 `视频播放器-1.2.4.ipa`（未签名）。TrollStore 直接安装即可。
 
 ## 1.0 没做
 
@@ -100,6 +102,8 @@ VLC_FRAMEWORK=/opt/vlc/MobileVLCKit.framework SDK=/path/to/iPhoneOS16.5.sdk bash
 - A-B 循环、逐帧、GIF 导出、均衡器
 
 ## 版本记录
+
+- 1.2.4 (69) 预览帧缓存限制为 30 张并按插入顺序淘汰，内存警告/退出播放时清空；时长缓存改为主线程快照后落盘，同一文件只保留一个在途解析，解析完成只刷新对应行；视频详情头部缩略图改为 1:1；补齐 LaunchScreen.storyboard，退出空 UILaunchScreen；结束浮层「下一个」、失败浮层「重新试一次」、设置页「完成」与画面分段控件点击区提升到 44pt
 
 - 1.2.3 (68) 修复相册导入取消可能卡死；支持相册重命名/删除（长按相册或详情页「…」）；批量加入视频合并为一次写盘和一次通知；从相册/文件导入与外部文件打开增加互斥与排队；切换视频时主动关闭旧预览生成器，取消旧取帧和缩略器回调
 

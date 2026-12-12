@@ -90,9 +90,12 @@ static BOOL VPIsSupportedVideoURL(NSURL *url) {
 @property (nonatomic, readwrite) NSArray<VPVideoItem *> *items;
 @property (nonatomic, strong) NSCache<NSString *, UIImage *> *thumbCache;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSNumber *> *durationCache;
+@property (nonatomic, strong) NSMutableSet<NSString *> *activeDurationProbes;
 @property (nonatomic, strong) NSURL *thumbFolderURL;
 @property (nonatomic, strong) dispatch_queue_t workQueue;
 @property (nonatomic, strong) NSMutableSet<VPVLCThumbnailRequest *> *activeThumbRequests;
+
+- (void)finishDurationProbeForKey:(NSString *)key url:(NSURL *)url seconds:(double)seconds;
 @end
 
 @implementation VPLibrary
@@ -113,6 +116,7 @@ static BOOL VPIsSupportedVideoURL(NSURL *url) {
         _thumbCache = [[NSCache alloc] init];
         _thumbCache.countLimit = 120;
         _durationCache = [NSMutableDictionary dictionary];
+        _activeDurationProbes = [NSMutableSet set];
         _workQueue = dispatch_queue_create("com.personal.videoplayer.library", DISPATCH_QUEUE_SERIAL);
         _activeThumbRequests = [NSMutableSet set];
 
@@ -217,35 +221,55 @@ static BOOL VPIsSupportedVideoURL(NSURL *url) {
 #pragma mark - 时长
 
 - (void)probeDurationForItem:(VPVideoItem *)item {
+    NSString *key = [self cacheKeyForURL:item.url];
+    NSNumber *cached = self.durationCache[key];
+    if (cached.doubleValue > 0) {
+        item.duration = cached.doubleValue;
+        return;
+    }
+    // 页面每次出现都会 reload；同一个文件已有在途解析时不要再开一份。
+    if ([self.activeDurationProbes containsObject:key]) { return; }
+    [self.activeDurationProbes addObject:key];
+
     AVURLAsset *asset = [AVURLAsset URLAssetWithURL:item.url options:nil];
     __weak typeof(self) weakSelf = self;
     [asset loadValuesAsynchronouslyForKeys:@[@"duration"] completionHandler:^{
+        __strong typeof(weakSelf) self2 = weakSelf;
+        if (!self2) { return; }
         NSError *error = nil;
         AVKeyValueStatus status = [asset statusOfValueForKey:@"duration" error:&error];
         if (status != AVKeyValueStatusLoaded) {
             VPLogLine(@"Library", @"读时长失败 %@：%@，改用 VLC 解析", item.url.lastPathComponent,
                       error.localizedDescription ?: @"未知错误");
-            dispatch_async(weakSelf.workQueue, ^{
-                double seconds = [weakSelf vlcDurationForURL:item.url];
-                if (seconds <= 0) { return; }
+            dispatch_async(self2.workQueue, ^{
+                double seconds = [self2 vlcDurationForURL:item.url];
                 dispatch_async(dispatch_get_main_queue(), ^{
-                    item.duration = seconds;
-                    weakSelf.durationCache[[weakSelf cacheKeyForURL:item.url]] = @(seconds);
-                    [weakSelf saveDurationCache];
-                    [[NSNotificationCenter defaultCenter] postNotificationName:@"VPLibraryItemUpdated" object:item];
+                    __strong typeof(weakSelf) self3 = weakSelf;
+                    if (!self3) { return; }
+                    [self3 finishDurationProbeForKey:key url:item.url seconds:seconds];
                 });
             });
             return;
         }
         double seconds = CMTimeGetSeconds(asset.duration);
-        if (!isfinite(seconds) || seconds <= 0) { return; }
         dispatch_async(dispatch_get_main_queue(), ^{
-            item.duration = seconds;
-            weakSelf.durationCache[[weakSelf cacheKeyForURL:item.url]] = @(seconds);
-            [weakSelf saveDurationCache];
-            [[NSNotificationCenter defaultCenter] postNotificationName:@"VPLibraryItemUpdated" object:item];
+            __strong typeof(weakSelf) self3 = weakSelf;
+            if (!self3) { return; }
+            [self3 finishDurationProbeForKey:key url:item.url seconds:seconds];
         });
     }];
+}
+
+/// 解析完成统一回主线程收尾：更新当前列表里同 URL 的对象，避免 reload 换了新对象后通知落到旧对象上。
+- (void)finishDurationProbeForKey:(NSString *)key url:(NSURL *)url seconds:(double)seconds {
+    [self.activeDurationProbes removeObject:key];
+    if (!isfinite(seconds) || seconds <= 0) { return; }
+    VPVideoItem *current = [self itemWithURL:url];
+    if (!current) { return; }
+    current.duration = seconds;
+    self.durationCache[key] = @(seconds);
+    [self saveDurationCache];
+    [[NSNotificationCenter defaultCenter] postNotificationName:@"VPLibraryItemUpdated" object:current];
 }
 
 - (NSString *)cacheKeyForURL:(NSURL *)url {
@@ -267,8 +291,9 @@ static BOOL VPIsSupportedVideoURL(NSURL *url) {
 }
 
 - (void)saveDurationCache {
+    // 字典只在主线程读写；后台只负责把主线程拍好的快照落盘，避免边写边被改。
+    NSDictionary *snapshot = [self.durationCache copy];
     dispatch_async(self.workQueue, ^{
-        NSDictionary *snapshot = [self.durationCache copy];
         [snapshot writeToURL:[self durationCacheURL] atomically:YES];
     });
 }
