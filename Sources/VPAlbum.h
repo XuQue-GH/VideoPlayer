@@ -7,7 +7,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @property (nonatomic, copy, readonly) NSString *albumID;
 @property (nonatomic, copy, readonly) NSString *name;
-@property (nonatomic, copy, readonly) NSArray<NSString *> *videoKeys;
+@property (nonatomic, copy) NSArray<NSString *> *videoKeys;
 @property (nonatomic, strong, readonly) NSDate *createdAt;
 
 - (instancetype)init NS_UNAVAILABLE;

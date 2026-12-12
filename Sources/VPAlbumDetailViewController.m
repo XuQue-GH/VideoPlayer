@@ -1,0 +1,469 @@
+#import "VPAlbumDetailViewController.h"
+#import "VPAlbum.h"
+#import "VPAlbumStore.h"
+#import "VPAlbumVideoPickerViewController.h"
+#import "VPLibrary.h"
+#import "VPVideoCell.h"
+#import "VPPlayerViewController.h"
+#import "VPDetailViewController.h"
+#import "VPTheme.h"
+#import "VPLog.h"
+
+@interface VPAlbumDetailViewController () <UITableViewDataSource, UITableViewDelegate>
+@property (nonatomic, strong) VPAlbum *album;
+@property (nonatomic, strong) UITableView *tableView;
+@property (nonatomic, strong) UIView *emptyView;
+@property (nonatomic, strong) UIImageView *emptyIcon;
+@property (nonatomic, strong) UILabel *emptyTitle;
+@property (nonatomic, strong) UILabel *emptyDetail;
+@property (nonatomic, strong) UIButton *emptyAction;
+@property (nonatomic, strong) NSLayoutConstraint *emptyActionHeight;
+@property (nonatomic, strong) NSArray<VPVideoItem *> *items;
+@end
+
+@implementation VPAlbumDetailViewController
+
+- (instancetype)initWithAlbum:(VPAlbum *)album {
+    self = [super initWithNibName:nil bundle:nil];
+    if (self) {
+        _album = album;
+        _items = @[];
+    }
+    return self;
+}
+
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations {
+    return UIInterfaceOrientationMaskPortrait;
+}
+
+- (UIStatusBarStyle)preferredStatusBarStyle {
+    return UIStatusBarStyleLightContent;
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = [VPTheme background];
+    self.title = self.album.name;
+    self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
+
+    [self applyNavBarAppearance];
+    [self configureNavigationBar];
+    [self buildTableView];
+    [self buildEmptyView];
+
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(albumStoreChanged:)
+                                                 name:VPAlbumStoreDidChangeNotification
+                                               object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(libraryItemUpdated:)
+                                                 name:@"VPLibraryItemUpdated"
+                                               object:nil];
+}
+
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    VPLogSetContext(@"相册详情");
+    [self.navigationController setNavigationBarHidden:NO animated:animated];
+    [self applyNavBarAppearance];
+    [[VPLibrary shared] reload];
+    [self reloadAlbumItems];
+}
+
+- (void)applyNavBarAppearance {
+    UINavigationBarAppearance *appearance = [[UINavigationBarAppearance alloc] init];
+    [appearance configureWithTransparentBackground];
+    appearance.backgroundColor = [VPTheme background];
+    appearance.titleTextAttributes = @{NSForegroundColorAttributeName: [UIColor whiteColor]};
+    appearance.shadowColor = [UIColor clearColor];
+    self.navigationItem.scrollEdgeAppearance = appearance;
+    self.navigationItem.standardAppearance = appearance;
+    self.navigationController.navigationBar.tintColor = [VPTheme accent];
+    self.navigationController.navigationBar.prefersLargeTitles = NO;
+}
+
+- (void)configureNavigationBar {
+    if ([self.album.albumID isEqualToString:VPUnclassifiedAlbumID]) { return; }
+    UIBarButtonItem *add = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"plus"]
+                                                            style:UIBarButtonItemStylePlain
+                                                           target:self
+                                                           action:@selector(addVideosTapped)];
+    add.accessibilityLabel = @"添加视频";
+    self.navigationItem.rightBarButtonItem = add;
+}
+
+- (void)buildTableView {
+    self.tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
+    self.tableView.translatesAutoresizingMaskIntoConstraints = NO;
+    self.tableView.backgroundColor = [VPTheme background];
+    self.tableView.separatorColor = [VPTheme separator];
+    self.tableView.separatorInset = UIEdgeInsetsMake(0, 16, 0, 16);
+    self.tableView.rowHeight = 91;
+    self.tableView.dataSource = self;
+    self.tableView.delegate = self;
+    self.tableView.contentInset = UIEdgeInsetsMake(0, 0, 24, 0);
+    [self.tableView registerClass:[VPVideoCell class] forCellReuseIdentifier:@"video"];
+    [self.view addSubview:self.tableView];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.tableView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [self.tableView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [self.tableView.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+        [self.tableView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor]
+    ]];
+}
+
+- (void)buildEmptyView {
+    self.emptyView = [[UIView alloc] init];
+    self.emptyView.translatesAutoresizingMaskIntoConstraints = NO;
+    self.emptyView.hidden = YES;
+
+    self.emptyIcon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"film"]];
+    self.emptyIcon.translatesAutoresizingMaskIntoConstraints = NO;
+    self.emptyIcon.tintColor = [UIColor colorWithWhite:1 alpha:0.28];
+    self.emptyIcon.contentMode = UIViewContentModeScaleAspectFit;
+
+    self.emptyTitle = [[UILabel alloc] init];
+    self.emptyTitle.translatesAutoresizingMaskIntoConstraints = NO;
+    self.emptyTitle.font = [UIFont systemFontOfSize:20 weight:UIFontWeightSemibold];
+    self.emptyTitle.textColor = [UIColor whiteColor];
+    self.emptyTitle.textAlignment = NSTextAlignmentCenter;
+
+    self.emptyDetail = [[UILabel alloc] init];
+    self.emptyDetail.translatesAutoresizingMaskIntoConstraints = NO;
+    self.emptyDetail.font = [UIFont systemFontOfSize:13 weight:UIFontWeightRegular];
+    self.emptyDetail.textColor = [VPTheme secondaryLabel];
+    self.emptyDetail.numberOfLines = 0;
+    self.emptyDetail.textAlignment = NSTextAlignmentCenter;
+
+    self.emptyAction = [UIButton buttonWithType:UIButtonTypeSystem];
+    self.emptyAction.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.emptyAction setTitle:@"添加视频" forState:UIControlStateNormal];
+    self.emptyAction.titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
+    [self.emptyAction setTitleColor:[UIColor blackColor] forState:UIControlStateNormal];
+    self.emptyAction.backgroundColor = [UIColor whiteColor];
+    self.emptyAction.layer.cornerRadius = 22;
+    self.emptyAction.contentEdgeInsets = UIEdgeInsetsMake(11, 26, 11, 26);
+    [self.emptyAction addTarget:self action:@selector(addVideosTapped) forControlEvents:UIControlEventTouchUpInside];
+
+    self.emptyActionHeight = [self.emptyAction.heightAnchor constraintEqualToConstant:44];
+
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[
+        self.emptyIcon, self.emptyTitle, self.emptyDetail, self.emptyAction
+    ]];
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.alignment = UIStackViewAlignmentCenter;
+    stack.spacing = 14;
+    [stack setCustomSpacing:6 afterView:self.emptyIcon];
+    [stack setCustomSpacing:22 afterView:self.emptyDetail];
+    [self.emptyView addSubview:stack];
+    [self.view addSubview:self.emptyView];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [self.emptyView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:32],
+        [self.emptyView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-32],
+        [self.emptyView.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+        [self.emptyView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+
+        [self.emptyIcon.widthAnchor constraintEqualToConstant:60],
+        [self.emptyIcon.heightAnchor constraintEqualToConstant:60],
+        [stack.leadingAnchor constraintEqualToAnchor:self.emptyView.leadingAnchor],
+        [stack.trailingAnchor constraintEqualToAnchor:self.emptyView.trailingAnchor],
+        [stack.centerYAnchor constraintEqualToAnchor:self.emptyView.centerYAnchor],
+        self.emptyActionHeight
+    ]];
+}
+
+#pragma mark - 数据
+
+- (NSArray<NSString *> *)allVideoKeys {
+    NSMutableArray<NSString *> *keys = [NSMutableArray array];
+    for (VPVideoItem *item in [VPLibrary shared].items) {
+        [keys addObject:item.url.lastPathComponent];
+    }
+    return keys;
+}
+
+- (void)reloadAlbumItems {
+    BOOL unclassified = [self.album.albumID isEqualToString:VPUnclassifiedAlbumID];
+    NSArray<NSString *> *keys = nil;
+
+    if (unclassified) {
+        keys = [[VPAlbumStore shared] unclassifiedVideoKeysForAllKeys:[self allVideoKeys]];
+        self.album.videoKeys = keys;
+    } else {
+        VPAlbum *current = [[VPAlbumStore shared] albumWithID:self.album.albumID];
+        if (current) {
+            self.album = current;
+            keys = current.videoKeys;
+        } else {
+            keys = @[];
+        }
+    }
+
+    NSSet<NSString *> *keySet = [NSSet setWithArray:keys ?: @[]];
+    NSMutableArray<VPVideoItem *> *items = [NSMutableArray array];
+    for (VPVideoItem *item in [VPLibrary shared].items) {
+        if ([keySet containsObject:item.url.lastPathComponent]) {
+            [items addObject:item];
+        }
+    }
+    self.items = items;
+    [self.tableView reloadData];
+    [self updateEmptyState];
+}
+
+- (void)updateEmptyState {
+    BOOL empty = self.items.count == 0;
+    self.emptyView.hidden = !empty;
+    self.tableView.hidden = empty;
+
+    if (!empty) { return; }
+    BOOL unclassified = [self.album.albumID isEqualToString:VPUnclassifiedAlbumID];
+    if (unclassified) {
+        self.emptyIcon.image = [UIImage systemImageNamed:@"tray"];
+        self.emptyTitle.text = @"没有未分类视频";
+        self.emptyDetail.text = @"没有未归入任何相册的视频。";
+        self.emptyActionHeight.constant = 0;
+        self.emptyAction.hidden = YES;
+    } else {
+        self.emptyIcon.image = [UIImage systemImageNamed:@"film"];
+        self.emptyTitle.text = @"这个相册还是空的";
+        self.emptyDetail.text = @"点右上角 + 或下方按钮，把视频放进来。";
+        self.emptyActionHeight.constant = 44;
+        self.emptyAction.hidden = NO;
+    }
+}
+
+- (void)albumStoreChanged:(NSNotification *)note {
+    [self reloadAlbumItems];
+}
+
+- (void)libraryItemUpdated:(NSNotification *)note {
+    [self reloadAlbumItems];
+}
+
+#pragma mark - 操作
+
+- (void)addVideosTapped {
+    if ([self.album.albumID isEqualToString:VPUnclassifiedAlbumID]) { return; }
+    VPAlbumVideoPickerViewController *picker = [[VPAlbumVideoPickerViewController alloc] initWithAlbumID:self.album.albumID];
+    __weak typeof(self) weakSelf = self;
+    picker.completion = ^{
+        [weakSelf reloadAlbumItems];
+    };
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:picker];
+    nav.modalPresentationStyle = UIModalPresentationFullScreen;
+    nav.navigationBar.barStyle = UIBarStyleBlack;
+    [self presentViewController:nav animated:YES completion:nil];
+}
+
+- (void)playItem:(VPVideoItem *)item {
+    VPPlayerViewController *player = [[VPPlayerViewController alloc] initWithItem:item sequence:self.items];
+    player.modalPresentationStyle = UIModalPresentationFullScreen;
+    [self presentViewController:player animated:YES completion:nil];
+}
+
+- (void)confirmDeleteItem:(VPVideoItem *)item {
+    NSString *key = item.url.lastPathComponent;
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"删除这个视频？"
+                                                                   message:[NSString stringWithFormat:@"「%@」会从本机彻底删除，不能恢复。", item.name]
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"删除" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+        BOOL ok = [[VPLibrary shared] deleteItem:item];
+        if (ok) {
+            [[VPAlbumStore shared] videoDidDeleteKey:key];
+            [self reloadAlbumItems];
+            return;
+        }
+
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            UIAlertController *failed = [UIAlertController alertControllerWithTitle:@"没法删除视频"
+                                                                            message:@"文件可能正在被占用，或存储空间出了点问题。请稍后再试。"
+                                                                     preferredStyle:UIAlertControllerStyleAlert];
+            [failed addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
+            [self presentViewController:failed animated:YES completion:nil];
+        });
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)presentRenameForItem:(VPVideoItem *)item {
+    NSString *message = item.fileExtension.length > 0
+        ? [NSString stringWithFormat:@"扩展名 .%@ 保持不变", item.fileExtension]
+        : nil;
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"重命名"
+                                                                   message:message
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField *textField) {
+        textField.text = item.name;
+        textField.clearButtonMode = UITextFieldViewModeWhileEditing;
+        textField.autocapitalizationType = UITextAutocapitalizationTypeNone;
+        textField.autocorrectionType = UITextAutocorrectionTypeNo;
+        textField.returnKeyType = UIReturnKeyDone;
+    }];
+    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    __weak typeof(self) weakSelf = self;
+    [alert addAction:[UIAlertAction actionWithTitle:@"确定" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) { return; }
+
+        NSString *oldKey = item.url.lastPathComponent;
+        NSString *ext = item.fileExtension ?: @"";
+        NSString *text = alert.textFields.firstObject.text ?: @"";
+        NSString *reason = nil;
+        BOOL ok = [[VPLibrary shared] renameItem:item toBaseName:text error:&reason];
+        if (!ok) {
+            [self presentRenameError:reason ?: @"改名失败"];
+            return;
+        }
+
+        NSString *clean = [text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        if (ext.length > 0 && clean.pathExtension.length > 0 &&
+            [clean.pathExtension caseInsensitiveCompare:ext] == NSOrderedSame) {
+            clean = clean.stringByDeletingPathExtension;
+        }
+        NSString *newKey = ext.length > 0 ? [clean stringByAppendingPathExtension:ext] : clean;
+        if (newKey.length > 0 && ![newKey isEqualToString:oldKey]) {
+            [[VPAlbumStore shared] videoDidRenameFromKey:oldKey toKey:newKey];
+        }
+        [self reloadAlbumItems];
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)presentRenameError:(NSString *)message {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"没法重命名"
+                                                                       message:message
+                                                                preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
+        [self presentViewController:alert animated:YES completion:nil];
+    });
+}
+
+- (void)openDetailForItem:(VPVideoItem *)item {
+    VPDetailViewController *detail = [[VPDetailViewController alloc] initWithItem:item];
+    [self.navigationController pushViewController:detail animated:YES];
+}
+
+- (void)removeItemFromAlbum:(VPVideoItem *)item {
+    if ([self.album.albumID isEqualToString:VPUnclassifiedAlbumID]) { return; }
+    NSString *errorText = nil;
+    BOOL ok = [[VPAlbumStore shared] removeVideoKey:item.url.lastPathComponent
+                                       fromAlbumID:self.album.albumID
+                                         errorText:&errorText];
+    if (!ok) {
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"没法移出相册"
+                                                                       message:errorText ?: @"请稍后再试。"
+                                                                preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
+        [self presentViewController:alert animated:YES completion:nil];
+        return;
+    }
+    [self reloadAlbumItems];
+}
+
+#pragma mark - UITableView
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return self.items.count;
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    VPVideoCell *cell = [tableView dequeueReusableCellWithIdentifier:@"video" forIndexPath:indexPath];
+    [cell configureWithItem:self.items[indexPath.row]];
+    cell.accessoryType = UITableViewCellAccessoryDetailButton;
+    cell.tintColor = [VPTheme accent];
+    return cell;
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    [self playItem:self.items[indexPath.row]];
+}
+
+- (void)tableView:(UITableView *)tableView accessoryButtonTappedForRowWithIndexPath:(NSIndexPath *)indexPath {
+    if (indexPath.row >= self.items.count) { return; }
+    VPVideoItem *item = self.items[indexPath.row];
+    BOOL unclassified = [self.album.albumID isEqualToString:VPUnclassifiedAlbumID];
+
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:item.name
+                                                                   message:nil
+                                                            preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf = self;
+    [sheet addAction:[UIAlertAction actionWithTitle:@"详情" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf openDetailForItem:item]; });
+    }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"重命名" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf presentRenameForItem:item]; });
+    }]];
+    if (!unclassified) {
+        [sheet addAction:[UIAlertAction actionWithTitle:@"移出相册" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf removeItemFromAlbum:item]; });
+        }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:@"删除视频" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf confirmDeleteItem:item]; });
+    }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+
+    UITableViewCell *cell = [tableView cellForRowAtIndexPath:indexPath];
+    if (cell) {
+        sheet.popoverPresentationController.sourceView = cell;
+        sheet.popoverPresentationController.sourceRect = cell.bounds;
+    }
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (UISwipeActionsConfiguration *)tableView:(UITableView *)tableView trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath {
+    if ([self.album.albumID isEqualToString:VPUnclassifiedAlbumID]) { return nil; }
+    VPVideoItem *item = self.items[indexPath.row];
+    UIContextualAction *remove = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleNormal
+                                                                         title:@"移出相册"
+                                                                       handler:^(UIContextualAction *action, UIView *sourceView, void (^completionHandler)(BOOL)) {
+        completionHandler(YES);
+        [self removeItemFromAlbum:item];
+    }];
+    remove.backgroundColor = [VPTheme accent];
+    return [UISwipeActionsConfiguration configurationWithActions:@[remove]];
+}
+
+- (UIContextMenuConfiguration *)tableView:(UITableView *)tableView contextMenuConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath point:(CGPoint)point {
+    VPVideoItem *item = self.items[indexPath.row];
+    __weak typeof(self) weakSelf = self;
+    return [UIContextMenuConfiguration configurationWithIdentifier:nil previewProvider:nil actionProvider:^UIMenu *(NSArray<UIMenuElement *> *suggestedActions) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) { return nil; }
+
+        UIAction *detail = [UIAction actionWithTitle:@"详情" image:[UIImage systemImageNamed:@"info.circle"] identifier:nil handler:^(UIAction *action) {
+            [self openDetailForItem:item];
+        }];
+
+        UIAction *rename = [UIAction actionWithTitle:@"重命名" image:[UIImage systemImageNamed:@"pencil"] identifier:nil handler:^(UIAction *action) {
+            [self presentRenameForItem:item];
+        }];
+
+        NSMutableArray<UIMenuElement *> *children = [NSMutableArray arrayWithObjects:detail, rename, nil];
+        if (![self.album.albumID isEqualToString:VPUnclassifiedAlbumID]) {
+            UIAction *remove = [UIAction actionWithTitle:@"移出相册" image:[UIImage systemImageNamed:@"minus.circle"] identifier:nil handler:^(UIAction *action) {
+                [self removeItemFromAlbum:item];
+            }];
+            [children addObject:remove];
+        }
+
+        UIAction *delete = [UIAction actionWithTitle:@"删除视频" image:[UIImage systemImageNamed:@"trash"] identifier:nil handler:^(UIAction *action) {
+            [self confirmDeleteItem:item];
+        }];
+        delete.attributes = UIMenuElementAttributesDestructive;
+        [children addObject:delete];
+        return [UIMenu menuWithTitle:item.name children:children];
+    }];
+}
+
+@end

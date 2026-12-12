@@ -1,24 +1,24 @@
-# 视频播放器 1.1.2
+# 视频播放器 1.2.0
 
 一个本地视频播放器，Objective-C + UIKit 写成，播放内核用 MobileVLCKit 3.3.16.3；播放本身完全离线，投屏调用系统 AirPlay。
 面向 iOS 16.0 及以上，未签名 IPA 通过 TrollStore 安装。
 
 - Bundle ID：`com.personal.videoplayer`
 - 桌面名称：视频播放器
-- 版本：1.1.2 (64)
+- 版本：1.2.0 (65)
 - 网络：除「从相册导入」时由系统从 iCloud 下载原片外，App 不自行发起请求、不上传内容、不接统计 / 崩溃 SDK；AirPlay 由系统路由处理，App 不扫描局域网
 
-## 1.0 能做什么
+## 现在能做什么
 
-**视频库**
-- 读取 `Documents/Videos`，列表显示缩略图、时长、大小、格式
-- 右上角 `+` 提供两个入口：从「相册」导入、从「文件」导入（都可多选）
+**视频库 / 相册**
+- 首页是两列 1:1 方形相册网格，不再保留「全部视频」列表
+- 没有归入任何相册的视频自动进入「未分类」；相册封面取该相册内最近修改的视频缩略图
+- 右上角 `+` 提供「从相册导入」「从文件导入」两个入口（都可多选），另有「新建相册」
 - 相册导入用系统选择器（PHPicker），不需要「访问所有照片」权限；iCloud 里没下载到本机的视频会先下载，界面有逐项进度和取消按钮
-- 文件导入支持 MKV / WebM / AVI / MP4 / MOV 等
-- 支持 Files App 文件共享、Finder 数据线拖入、隔空投送到本 App
-- 排序：最近添加 / 名称 / 时长 / 大小
-- 左滑删除（二次确认），长按菜单为「详情」「重命名」「删除」；改名保留扩展名，缩略图一起迁移
-- 主页顶部「全部视频 / 相册」切换；相册直接在主页面管理。当前版本支持新建相册并本地保存，重命名/删除/往相册里加视频和相册内播放会在后续版本接入
+- 文件导入支持 MKV / WebM / AVI / MP4 / MOV 等；支持 Files App 文件共享、Finder 数据线拖入、隔空投送
+- 点相册进入详情：右上角 `+` 多选视频加入；左滑或长按可移出相册；长按还可查看详情、重命名、删除
+- 删除视频有二次确认，会同时从所有相册移除；改名保留扩展名，缩略图一起迁移
+- 相册只保存视频文件名，不移动、不复制 `Documents/Videos` 里的原文件；数据存 `Application Support/VideoPlayer/albums.plist`
 
 **播放**
 - 单击显隐控件，双击左右 ±5 秒，长按 2 倍速，横向拖动找进度
@@ -62,7 +62,13 @@ Sources/
   VPPlayerEngine.h/m         VLC 封装：状态机、seek、轨道、适配
   VPPlayerPieces.h/m         进度条、预览帧生成、HUD
   VPPlayerViewController.h/m 全屏播放页
-  VPLibraryViewController.h/m视频列表页
+  VPLibraryViewController.h/m相册首页（两列网格、未分类、新建相册）
+  VPAlbum.h/m               相册模型（只保存视频文件名）
+  VPAlbumStore.h/m          相册 plist 持久化、归属增删、未分类计算
+  VPAlbumGridCell.h/m       两列 1:1 相册封面 cell
+  VPAlbumDetailViewController.h/m 相册详情（加入/移出/重命名/删除/播放）
+  VPAlbumVideoPickerViewController.h/m 相册选视频页
+  VPVideoCell.h/m           视频列表 cell（相册详情和选视频页复用）
   VPSettingsViewController.h/m 设置页
   VPLog.h/m                  本地诊断日志（文件、轮转、崩溃标记）
   VPDiagnosticsViewController.h/m 日志查看与导出
@@ -85,7 +91,7 @@ build.sh                     交叉编译脚本
 VLC_FRAMEWORK=/opt/vlc/MobileVLCKit.framework SDK=/path/to/iPhoneOS16.5.sdk bash build.sh
 ```
 
-输出 `视频播放器-1.0.28.ipa`（未签名）。TrollStore 直接安装即可。
+输出 `视频播放器-1.2.0.ipa`（未签名）。TrollStore 直接安装即可。
 
 ## 1.0 没做
 
@@ -95,6 +101,7 @@ VLC_FRAMEWORK=/opt/vlc/MobileVLCKit.framework SDK=/path/to/iPhoneOS16.5.sdk bash
 
 ## 版本记录
 
+- 1.2.0 (65) 首页改为两列 1:1 相册网格：不再保留「全部视频」入口；未归入相册的视频自动进入「未分类」，相册封面取最近视频缩略图；新增相册详情、加入/移出视频、重命名和删除同步
 - 1.1.2 (64) 相册封面改为 1:1 正方形，列表行高同步调整为 88pt
 - 1.1.1 (63) 相册移到主页：视频库顶部改为「全部视频 / 相册」切换，保留新建相册与本地持久化；移除独立相册入口
 - 1.1.0 (62) 新增视频分组相册骨架：相册列表、新建相册与本地 plist 持久化；重命名/删除/加视频/相册内播放暂未接入

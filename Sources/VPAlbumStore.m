@@ -2,6 +2,7 @@
 #import "VPLog.h"
 
 NSNotificationName const VPAlbumStoreDidChangeNotification = @"VPAlbumStoreDidChangeNotification";
+NSString * const VPUnclassifiedAlbumID = @"__vp_unclassified__";
 
 static NSString * const VPAlbumStoreFileName = @"albums.plist";
 static NSString * const VPAlbumStoreFolderName = @"VideoPlayer";
@@ -173,6 +174,10 @@ static const NSInteger VPAlbumNameMaxLength = 40;
         if (errorText) { *errorText = @"请输入相册名称。"; }
         return nil;
     }
+    if ([trimmed isEqualToString:@"未分类"]) {
+        if (errorText) { *errorText = @"「未分类」是系统保留名称，换一个名字吧。"; }
+        return nil;
+    }
     if (trimmed.length > VPAlbumNameMaxLength) {
         if (errorText) {
             *errorText = [NSString stringWithFormat:@"相册名称最多 %ld 个字符。", (long)VPAlbumNameMaxLength];
@@ -212,6 +217,156 @@ static const NSInteger VPAlbumNameMaxLength = 40;
     [[NSNotificationCenter defaultCenter] postNotificationName:VPAlbumStoreDidChangeNotification
                                                         object:self];
     return album;
+}
+
+#pragma mark - 视频归属
+
+- (nullable VPAlbum *)albumWithID:(NSString *)albumID {
+    if (!self.loaded) { [self loadAlbums]; }
+    if (albumID.length == 0) { return nil; }
+    for (VPAlbum *album in self.mutableAlbums) {
+        if ([album.albumID isEqualToString:albumID]) { return album; }
+    }
+    return nil;
+}
+
+- (BOOL)addVideoKey:(NSString *)videoKey
+          toAlbumID:(NSString *)albumID
+          errorText:(NSString * _Nullable * _Nullable)errorText {
+    if (videoKey.length == 0) {
+        if (errorText) { *errorText = @"视频文件名为空。"; }
+        return NO;
+    }
+    if ([albumID isEqualToString:VPUnclassifiedAlbumID]) {
+        if (errorText) { *errorText = @"「未分类」由系统自动维护，不能手动添加。"; }
+        return NO;
+    }
+
+    VPAlbum *album = [self albumWithID:albumID];
+    if (!album) {
+        if (errorText) { *errorText = @"相册不存在。"; }
+        return NO;
+    }
+    if ([album.videoKeys containsObject:videoKey]) { return YES; }
+
+    NSArray<NSString *> *oldKeys = album.videoKeys;
+    NSMutableArray<NSString *> *keys = [oldKeys mutableCopy];
+    [keys addObject:videoKey];
+    album.videoKeys = [keys copy];
+
+    NSString *saveError = nil;
+    if (![self saveAlbumsWithErrorText:&saveError]) {
+        album.videoKeys = oldKeys;
+        if (errorText) { *errorText = saveError ?: @"相册保存失败，请稍后再试。"; }
+        return NO;
+    }
+
+    VPLogLine(@"Albums", @"把 %@ 加入相册「%@」", videoKey, album.name);
+    [[NSNotificationCenter defaultCenter] postNotificationName:VPAlbumStoreDidChangeNotification object:self];
+    return YES;
+}
+
+- (BOOL)removeVideoKey:(NSString *)videoKey
+           fromAlbumID:(NSString *)albumID
+             errorText:(NSString * _Nullable * _Nullable)errorText {
+    if ([albumID isEqualToString:VPUnclassifiedAlbumID]) {
+        if (errorText) { *errorText = @"「未分类」由系统自动维护，不能手动移出。"; }
+        return NO;
+    }
+
+    VPAlbum *album = [self albumWithID:albumID];
+    if (!album) {
+        if (errorText) { *errorText = @"相册不存在。"; }
+        return NO;
+    }
+    if (![album.videoKeys containsObject:videoKey]) { return YES; }
+
+    NSArray<NSString *> *oldKeys = album.videoKeys;
+    NSMutableArray<NSString *> *keys = [oldKeys mutableCopy];
+    [keys removeObject:videoKey];
+    album.videoKeys = [keys copy];
+
+    NSString *saveError = nil;
+    if (![self saveAlbumsWithErrorText:&saveError]) {
+        album.videoKeys = oldKeys;
+        if (errorText) { *errorText = saveError ?: @"相册保存失败，请稍后再试。"; }
+        return NO;
+    }
+
+    VPLogLine(@"Albums", @"从相册「%@」移出 %@", album.name, videoKey);
+    [[NSNotificationCenter defaultCenter] postNotificationName:VPAlbumStoreDidChangeNotification object:self];
+    return YES;
+}
+
+- (NSArray<NSString *> *)unclassifiedVideoKeysForAllKeys:(NSArray<NSString *> *)allKeys {
+    if (!self.loaded) { [self loadAlbums]; }
+    NSMutableSet<NSString *> *classified = [NSMutableSet set];
+    for (VPAlbum *album in self.mutableAlbums) {
+        [classified addObjectsFromArray:album.videoKeys];
+    }
+
+    NSMutableArray<NSString *> *result = [NSMutableArray array];
+    for (NSString *key in allKeys) {
+        if (key.length > 0 && ![classified containsObject:key]) {
+            [result addObject:key];
+        }
+    }
+    return result;
+}
+
+- (void)videoDidRenameFromKey:(NSString *)oldKey toKey:(NSString *)newKey {
+    if (oldKey.length == 0 || newKey.length == 0 || [oldKey isEqualToString:newKey]) { return; }
+    if (!self.loaded) { [self loadAlbums]; }
+
+    NSMutableArray<VPAlbum *> *changedAlbums = [NSMutableArray array];
+    NSMutableArray<NSArray<NSString *> *> *oldKeysList = [NSMutableArray array];
+    for (VPAlbum *album in self.mutableAlbums) {
+        NSUInteger index = [album.videoKeys indexOfObject:oldKey];
+        if (index == NSNotFound) { continue; }
+        [changedAlbums addObject:album];
+        [oldKeysList addObject:album.videoKeys];
+        NSMutableArray<NSString *> *keys = [album.videoKeys mutableCopy];
+        keys[index] = newKey;
+        album.videoKeys = [keys copy];
+    }
+    if (changedAlbums.count == 0) { return; }
+
+    NSString *errorText = nil;
+    if (![self saveAlbumsWithErrorText:&errorText]) {
+        for (NSUInteger i = 0; i < changedAlbums.count; i++) {
+            changedAlbums[i].videoKeys = oldKeysList[i];
+        }
+        VPLogLine(@"Albums", @"视频改名后同步相册失败，已回滚：%@", errorText ?: @"未知错误");
+        return;
+    }
+    [[NSNotificationCenter defaultCenter] postNotificationName:VPAlbumStoreDidChangeNotification object:self];
+}
+
+- (void)videoDidDeleteKey:(NSString *)videoKey {
+    if (videoKey.length == 0) { return; }
+    if (!self.loaded) { [self loadAlbums]; }
+
+    NSMutableArray<VPAlbum *> *changedAlbums = [NSMutableArray array];
+    NSMutableArray<NSArray<NSString *> *> *oldKeysList = [NSMutableArray array];
+    for (VPAlbum *album in self.mutableAlbums) {
+        if (![album.videoKeys containsObject:videoKey]) { continue; }
+        [changedAlbums addObject:album];
+        [oldKeysList addObject:album.videoKeys];
+        NSMutableArray<NSString *> *keys = [album.videoKeys mutableCopy];
+        [keys removeObject:videoKey];
+        album.videoKeys = [keys copy];
+    }
+    if (changedAlbums.count == 0) { return; }
+
+    NSString *errorText = nil;
+    if (![self saveAlbumsWithErrorText:&errorText]) {
+        for (NSUInteger i = 0; i < changedAlbums.count; i++) {
+            changedAlbums[i].videoKeys = oldKeysList[i];
+        }
+        VPLogLine(@"Albums", @"视频删除后同步相册失败，已回滚：%@", errorText ?: @"未知错误");
+        return;
+    }
+    [[NSNotificationCenter defaultCenter] postNotificationName:VPAlbumStoreDidChangeNotification object:self];
 }
 
 @end

@@ -5,130 +5,20 @@
 #import "VPSettingsViewController.h"
 #import "VPPhotoImporter.h"
 #import "VPLog.h"
-#import "VPDetailViewController.h"
 #import "VPDiagnosticsViewController.h"
 #import "VPAlbumStore.h"
-#import "VPAlbumCell.h"
+#import "VPAlbum.h"
+#import "VPAlbumGridCell.h"
+#import "VPAlbumDetailViewController.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import "VPAppDelegate.h"
 
-#pragma mark - 单元格
-
-@interface VPVideoCell : UITableViewCell
-@property (nonatomic, strong) UIImageView *thumbnail;
-@property (nonatomic, strong) UILabel *nameLabel;
-@property (nonatomic, strong) UILabel *detailLabel;
-@property (nonatomic, strong) UIImageView *placeholderIcon;
-- (void)configureWithItem:(VPVideoItem *)item;
-@end
-
-@implementation VPVideoCell
-
-- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier {
-    self = [super initWithStyle:style reuseIdentifier:reuseIdentifier];
-    if (self) {
-        self.backgroundColor = [UIColor clearColor];
-        self.contentView.backgroundColor = [UIColor clearColor];
-        self.selectionStyle = UITableViewCellSelectionStyleDefault;
-        UIView *selected = [[UIView alloc] init];
-        selected.backgroundColor = [UIColor colorWithWhite:1 alpha:0.06];
-        self.selectedBackgroundView = selected;
-
-        _thumbnail = [[UIImageView alloc] init];
-        _thumbnail.translatesAutoresizingMaskIntoConstraints = NO;
-        _thumbnail.contentMode = UIViewContentModeScaleAspectFill;
-        _thumbnail.clipsToBounds = YES;
-        _thumbnail.backgroundColor = [VPTheme cardRaised];
-        _thumbnail.layer.cornerRadius = 8;
-        _thumbnail.layer.cornerCurve = kCACornerCurveContinuous;
-        _thumbnail.layer.borderWidth = 0.5;
-        _thumbnail.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.10].CGColor;
-        [self.contentView addSubview:_thumbnail];
-
-        _placeholderIcon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"film"]];
-        _placeholderIcon.translatesAutoresizingMaskIntoConstraints = NO;
-        _placeholderIcon.tintColor = [UIColor colorWithWhite:1 alpha:0.30];
-        _placeholderIcon.contentMode = UIViewContentModeScaleAspectFit;
-        [_thumbnail addSubview:_placeholderIcon];
-
-        _nameLabel = [[UILabel alloc] init];
-        _nameLabel.translatesAutoresizingMaskIntoConstraints = NO;
-        _nameLabel.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
-        _nameLabel.textColor = [UIColor whiteColor];
-        _nameLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
-        [self.contentView addSubview:_nameLabel];
-
-        _detailLabel = [[UILabel alloc] init];
-        _detailLabel.translatesAutoresizingMaskIntoConstraints = NO;
-        _detailLabel.font = [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightRegular];
-        _detailLabel.textColor = [VPTheme secondaryLabel];
-        [self.contentView addSubview:_detailLabel];
-
-        [NSLayoutConstraint activateConstraints:@[
-            [_thumbnail.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:16],
-            [_thumbnail.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor],
-            [_thumbnail.widthAnchor constraintEqualToConstant:104],
-            [_thumbnail.heightAnchor constraintEqualToConstant:59],
-
-            [_placeholderIcon.centerXAnchor constraintEqualToAnchor:_thumbnail.centerXAnchor],
-            [_placeholderIcon.centerYAnchor constraintEqualToAnchor:_thumbnail.centerYAnchor],
-            [_placeholderIcon.widthAnchor constraintEqualToConstant:22],
-            [_placeholderIcon.heightAnchor constraintEqualToConstant:22],
-
-            [_nameLabel.leadingAnchor constraintEqualToAnchor:_thumbnail.trailingAnchor constant:14],
-            [_nameLabel.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-16],
-            [_nameLabel.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:16],
-
-            [_detailLabel.leadingAnchor constraintEqualToAnchor:_nameLabel.leadingAnchor],
-            [_detailLabel.trailingAnchor constraintEqualToAnchor:_nameLabel.trailingAnchor],
-            [_detailLabel.topAnchor constraintEqualToAnchor:_nameLabel.bottomAnchor constant:3]
-        ]];
-    }
-    return self;
-}
-
-- (void)configureWithItem:(VPVideoItem *)item {
-    self.nameLabel.text = item.name;
-    self.detailLabel.text = item.subtitleText;
-    self.thumbnail.image = nil;
-    self.placeholderIcon.hidden = NO;
-    self.thumbnail.backgroundColor = [VPTheme cardRaised];
-
-    __weak typeof(self) weakSelf = self;
-    [[VPLibrary shared] thumbnailForItem:item completion:^(UIImage *image) {
-        __strong typeof(weakSelf) self = weakSelf;
-        if (!self) { return; }
-        if (image) {
-            self.thumbnail.image = image;
-            self.placeholderIcon.hidden = YES;
-        }
-    }];
-}
-
-- (void)prepareForReuse {
-    [super prepareForReuse];
-    self.thumbnail.image = nil;
-    self.placeholderIcon.hidden = NO;
-}
-
-@end
-
-#pragma mark - 视频库
-
-typedef NS_ENUM(NSInteger, VPLibraryMode) {
-    VPLibraryModeVideos = 0,
-    VPLibraryModeAlbums
-};
-
-@interface VPLibraryViewController () <UITableViewDataSource, UITableViewDelegate, UIDocumentPickerDelegate>
-@property (nonatomic) VPLibraryMode mode;
-@property (nonatomic, strong) UIView *modeBar;
-@property (nonatomic, strong) UISegmentedControl *modeControl;
-@property (nonatomic, strong) UITableView *tableView;
+@interface VPLibraryViewController () <UICollectionViewDataSource, UICollectionViewDelegate, UIDocumentPickerDelegate>
+@property (nonatomic, strong) UICollectionView *collectionView;
+@property (nonatomic, strong) UICollectionViewFlowLayout *collectionLayout;
+@property (nonatomic) CGFloat lastCollectionWidth;
+@property (nonatomic, strong) NSArray<VPAlbum *> *displayAlbums;
 @property (nonatomic, strong) UIView *emptyView;
-@property (nonatomic, strong) UIImageView *emptyIconView;
-@property (nonatomic, strong) UILabel *emptyTitleLabel;
-@property (nonatomic, strong) UILabel *emptyDetailLabel;
 @property (nonatomic, strong) UIButton *emptyActionButton;
 @property (nonatomic, strong) UIView *importOverlay;
 @property (nonatomic, strong) UIView *importCard;
@@ -153,14 +43,12 @@ typedef NS_ENUM(NSInteger, VPLibraryMode) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = [VPTheme background];
-    self.title = @"视频";
+    self.title = @"相册";
 
     [self configureNavigationBar];
-    [self buildModeBar];
-    [self buildTableView];
+    [self buildCollectionView];
     [self buildEmptyView];
     [self buildImportOverlay];
-    [self.view bringSubviewToFront:self.modeBar];
 
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(libraryItemUpdated:)
@@ -192,17 +80,31 @@ typedef NS_ENUM(NSInteger, VPLibraryMode) {
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
-    VPLogSetContext(@"视频库");
+    VPLogSetContext(@"相册首页");
     [self.navigationController setNavigationBarHidden:NO animated:animated];
     [[VPLibrary shared] reload];
-    [self.tableView reloadData];
-    [self updateEmptyState];
+    [self reloadAlbums];
     [self applyNavBarAppearance];
 }
 
 - (UIStatusBarStyle)preferredStatusBarStyle {
     return UIStatusBarStyleLightContent;
 }
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    CGFloat width = self.collectionView.bounds.size.width;
+    if (width <= 0 || fabs(width - self.lastCollectionWidth) < 0.5) { return; }
+    self.lastCollectionWidth = width;
+
+    CGFloat side = 16;
+    CGFloat gap = 12;
+    CGFloat itemWidth = floor((width - side * 2 - gap) / 2.0);
+    self.collectionLayout.itemSize = CGSizeMake(itemWidth, itemWidth + 52);
+    [self.collectionLayout invalidateLayout];
+}
+
+#pragma mark - 导航栏
 
 - (void)configureNavigationBar {
     UINavigationBarAppearance *appearance = [[UINavigationBarAppearance alloc] init];
@@ -216,7 +118,6 @@ typedef NS_ENUM(NSInteger, VPLibraryMode) {
     self.navigationItem.standardAppearance = appearance;
     self.navigationController.navigationBar.tintColor = [VPTheme accent];
     self.navigationController.navigationBar.prefersLargeTitles = YES;
-    self.navigationItem.leftBarButtonItem = nil;
 
     UIBarButtonItem *settings = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"gearshape"]
                                                                 style:UIBarButtonItemStylePlain
@@ -227,17 +128,18 @@ typedef NS_ENUM(NSInteger, VPLibraryMode) {
                                                           target:nil
                                                           action:nil];
     add.menu = [self importMenu];
-    UIBarButtonItem *sort = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"arrow.up.arrow.down"]
-                                                             style:UIBarButtonItemStylePlain
-                                                            target:self
-                                                            action:@selector(sortTapped)];
+    UIBarButtonItem *newAlbum = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"rectangle.stack.badge.plus"]
+                                                                style:UIBarButtonItemStylePlain
+                                                               target:self
+                                                               action:@selector(createAlbumTapped)];
+    newAlbum.accessibilityLabel = @"新建相册";
     UIBarButtonItem *diagnostics = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"doc.text.magnifyingglass"]
                                                                     style:UIBarButtonItemStylePlain
                                                                    target:self
                                                                    action:@selector(diagnosticsTapped)];
     diagnostics.accessibilityLabel = @"诊断日志";
-    // 数组顺序是从右往左排：诊断放在排序左边（临时入口，方便这阵子取日志）
-    self.navigationItem.rightBarButtonItems = @[settings, add, sort, diagnostics];
+    // 数组顺序是从右往左排：诊断放在最左，导入和新相册靠右。
+    self.navigationItem.rightBarButtonItems = @[settings, add, newAlbum, diagnostics];
 }
 
 - (void)applyNavBarAppearance {
@@ -249,71 +151,31 @@ typedef NS_ENUM(NSInteger, VPLibraryMode) {
     appearance.shadowColor = [UIColor clearColor];
     self.navigationItem.scrollEdgeAppearance = appearance;
     self.navigationItem.standardAppearance = appearance;
+    self.navigationController.navigationBar.prefersLargeTitles = YES;
 }
 
-- (void)buildModeBar {
-    self.modeBar = [[UIView alloc] init];
-    self.modeBar.translatesAutoresizingMaskIntoConstraints = NO;
-    self.modeBar.backgroundColor = [VPTheme background];
+#pragma mark - 界面
 
-    self.modeControl = [[UISegmentedControl alloc] initWithItems:@[@"全部视频", @"相册"]];
-    self.modeControl.translatesAutoresizingMaskIntoConstraints = NO;
-    self.modeControl.selectedSegmentIndex = VPLibraryModeVideos;
-    self.modeControl.selectedSegmentTintColor = [VPTheme cardRaised];
-    self.modeControl.backgroundColor = [VPTheme card];
-    [self.modeControl setTitleTextAttributes:@{
-        NSForegroundColorAttributeName: [VPTheme secondaryLabel],
-        NSFontAttributeName: [UIFont systemFontOfSize:14 weight:UIFontWeightMedium]
-    } forState:UIControlStateNormal];
-    [self.modeControl setTitleTextAttributes:@{
-        NSForegroundColorAttributeName: [UIColor whiteColor],
-        NSFontAttributeName: [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold]
-    } forState:UIControlStateSelected];
-    [self.modeControl addTarget:self action:@selector(modeChanged:) forControlEvents:UIControlEventValueChanged];
-    [self.modeBar addSubview:self.modeControl];
+- (void)buildCollectionView {
+    self.collectionLayout = [[UICollectionViewFlowLayout alloc] init];
+    self.collectionLayout.minimumInteritemSpacing = 12;
+    self.collectionLayout.minimumLineSpacing = 18;
+    self.collectionLayout.sectionInset = UIEdgeInsetsMake(4, 16, 24, 16);
 
-    UIView *rule = [[UIView alloc] init];
-    rule.translatesAutoresizingMaskIntoConstraints = NO;
-    rule.backgroundColor = [VPTheme separator];
-    [self.modeBar addSubview:rule];
-    [self.view addSubview:self.modeBar];
+    self.collectionView = [[UICollectionView alloc] initWithFrame:CGRectZero collectionViewLayout:self.collectionLayout];
+    self.collectionView.translatesAutoresizingMaskIntoConstraints = NO;
+    self.collectionView.backgroundColor = [VPTheme background];
+    self.collectionView.dataSource = self;
+    self.collectionView.delegate = self;
+    self.collectionView.alwaysBounceVertical = YES;
+    [self.collectionView registerClass:[VPAlbumGridCell class] forCellWithReuseIdentifier:@"album"];
+    [self.view addSubview:self.collectionView];
 
     [NSLayoutConstraint activateConstraints:@[
-        [self.modeBar.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [self.modeBar.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [self.modeBar.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
-        [self.modeBar.heightAnchor constraintEqualToConstant:52],
-
-        [self.modeControl.leadingAnchor constraintEqualToAnchor:self.modeBar.leadingAnchor constant:16],
-        [self.modeControl.trailingAnchor constraintEqualToAnchor:self.modeBar.trailingAnchor constant:-16],
-        [self.modeControl.centerYAnchor constraintEqualToAnchor:self.modeBar.centerYAnchor],
-        [self.modeControl.heightAnchor constraintEqualToConstant:32],
-
-        [rule.leadingAnchor constraintEqualToAnchor:self.modeBar.leadingAnchor],
-        [rule.trailingAnchor constraintEqualToAnchor:self.modeBar.trailingAnchor],
-        [rule.bottomAnchor constraintEqualToAnchor:self.modeBar.bottomAnchor],
-        [rule.heightAnchor constraintEqualToConstant:0.5]
-    ]];
-}
-
-- (void)buildTableView {
-    self.tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
-    self.tableView.translatesAutoresizingMaskIntoConstraints = NO;
-    self.tableView.backgroundColor = [VPTheme background];
-    self.tableView.separatorColor = [VPTheme separator];
-    self.tableView.separatorInset = UIEdgeInsetsMake(0, 16, 0, 16);
-    self.tableView.rowHeight = 91;
-    self.tableView.dataSource = self;
-    self.tableView.delegate = self;
-    self.tableView.contentInset = UIEdgeInsetsMake(0, 0, 24, 0);
-    [self.tableView registerClass:[VPVideoCell class] forCellReuseIdentifier:@"video"];
-    [self.tableView registerClass:[VPAlbumCell class] forCellReuseIdentifier:@"album"];
-    [self.view addSubview:self.tableView];
-    [NSLayoutConstraint activateConstraints:@[
-        [self.tableView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [self.tableView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [self.tableView.topAnchor constraintEqualToAnchor:self.modeBar.bottomAnchor],
-        [self.tableView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor]
+        [self.collectionView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [self.collectionView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [self.collectionView.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+        [self.collectionView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor]
     ]];
 }
 
@@ -322,85 +184,197 @@ typedef NS_ENUM(NSInteger, VPLibraryMode) {
     self.emptyView.translatesAutoresizingMaskIntoConstraints = NO;
     self.emptyView.hidden = YES;
 
-    self.emptyIconView = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"play.rectangle.on.rectangle"]];
-    self.emptyIconView.translatesAutoresizingMaskIntoConstraints = NO;
-    self.emptyIconView.tintColor = [UIColor colorWithWhite:1 alpha:0.28];
-    self.emptyIconView.contentMode = UIViewContentModeScaleAspectFit;
+    UIImageView *icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"rectangle.stack.badge.plus"]];
+    icon.translatesAutoresizingMaskIntoConstraints = NO;
+    icon.tintColor = [UIColor colorWithWhite:1 alpha:0.28];
+    icon.contentMode = UIViewContentModeScaleAspectFit;
 
-    self.emptyTitleLabel = [[UILabel alloc] init];
-    self.emptyTitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    self.emptyTitleLabel.font = [UIFont systemFontOfSize:20 weight:UIFontWeightSemibold];
-    self.emptyTitleLabel.textColor = [UIColor whiteColor];
-    self.emptyTitleLabel.textAlignment = NSTextAlignmentCenter;
+    UILabel *title = [[UILabel alloc] init];
+    title.translatesAutoresizingMaskIntoConstraints = NO;
+    title.text = @"还没有相册";
+    title.font = [UIFont systemFontOfSize:20 weight:UIFontWeightSemibold];
+    title.textColor = [UIColor whiteColor];
+    title.textAlignment = NSTextAlignmentCenter;
 
-    self.emptyDetailLabel = [[UILabel alloc] init];
-    self.emptyDetailLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    self.emptyDetailLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightRegular];
-    self.emptyDetailLabel.textColor = [VPTheme secondaryLabel];
-    self.emptyDetailLabel.numberOfLines = 0;
-    self.emptyDetailLabel.textAlignment = NSTextAlignmentCenter;
+    UILabel *detail = [[UILabel alloc] init];
+    detail.translatesAutoresizingMaskIntoConstraints = NO;
+    detail.text = @"点右上角 + 新建一个相册。\n导入的视频会自动进入「未分类」相册。";
+    detail.font = [UIFont systemFontOfSize:13 weight:UIFontWeightRegular];
+    detail.textColor = [VPTheme secondaryLabel];
+    detail.numberOfLines = 0;
+    detail.textAlignment = NSTextAlignmentCenter;
 
     self.emptyActionButton = [UIButton buttonWithType:UIButtonTypeSystem];
     self.emptyActionButton.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.emptyActionButton setTitle:@"新建相册" forState:UIControlStateNormal];
     self.emptyActionButton.titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
     [self.emptyActionButton setTitleColor:[UIColor blackColor] forState:UIControlStateNormal];
     self.emptyActionButton.backgroundColor = [UIColor whiteColor];
     self.emptyActionButton.layer.cornerRadius = 22;
     self.emptyActionButton.contentEdgeInsets = UIEdgeInsetsMake(11, 26, 11, 26);
-    [self.emptyActionButton addTarget:self action:@selector(emptyActionTapped) forControlEvents:UIControlEventTouchUpInside];
+    [self.emptyActionButton addTarget:self action:@selector(createAlbumTapped) forControlEvents:UIControlEventTouchUpInside];
 
-    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[
-        self.emptyIconView, self.emptyTitleLabel, self.emptyDetailLabel, self.emptyActionButton
-    ]];
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[icon, title, detail, self.emptyActionButton]];
     stack.translatesAutoresizingMaskIntoConstraints = NO;
     stack.axis = UILayoutConstraintAxisVertical;
     stack.alignment = UIStackViewAlignmentCenter;
     stack.spacing = 14;
-    [stack setCustomSpacing:6 afterView:self.emptyIconView];
-    [stack setCustomSpacing:22 afterView:self.emptyDetailLabel];
+    [stack setCustomSpacing:6 afterView:icon];
+    [stack setCustomSpacing:22 afterView:detail];
     [self.emptyView addSubview:stack];
     [self.view addSubview:self.emptyView];
 
     [NSLayoutConstraint activateConstraints:@[
         [self.emptyView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:32],
         [self.emptyView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-32],
-        [self.emptyView.topAnchor constraintEqualToAnchor:self.modeBar.bottomAnchor],
-        [self.emptyView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+        [self.emptyView.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor constant:-20],
 
-        [self.emptyIconView.widthAnchor constraintEqualToConstant:64],
-        [self.emptyIconView.heightAnchor constraintEqualToConstant:64],
-
+        [icon.widthAnchor constraintEqualToConstant:64],
+        [icon.heightAnchor constraintEqualToConstant:64],
         [stack.leadingAnchor constraintEqualToAnchor:self.emptyView.leadingAnchor],
         [stack.trailingAnchor constraintEqualToAnchor:self.emptyView.trailingAnchor],
-        [stack.centerYAnchor constraintEqualToAnchor:self.emptyView.centerYAnchor],
+        [stack.topAnchor constraintEqualToAnchor:self.emptyView.topAnchor],
+        [stack.bottomAnchor constraintEqualToAnchor:self.emptyView.bottomAnchor],
         [self.emptyActionButton.heightAnchor constraintGreaterThanOrEqualToConstant:44]
     ]];
-
-    [self configureEmptyStateForVideos];
 }
 
-- (void)configureEmptyStateForVideos {
-    self.emptyIconView.image = [UIImage systemImageNamed:@"play.rectangle.on.rectangle"];
-    self.emptyTitleLabel.text = @"还没有视频";
-    self.emptyDetailLabel.text = @"点右上角 + 从「相册」或「文件」导入。\n也可以把视频拖进「文件」App 里的「视频播放器」文件夹，\n或者用数据线在电脑上直接拷进来。";
-    [self.emptyActionButton setTitle:@"导入视频" forState:UIControlStateNormal];
-    self.emptyActionButton.menu = [self importMenu];
-    self.emptyActionButton.showsMenuAsPrimaryAction = YES;
-}
+#pragma mark - 数据
 
-- (void)configureEmptyStateForAlbums {
-    self.emptyIconView.image = [UIImage systemImageNamed:@"rectangle.stack.badge.plus"];
-    self.emptyTitleLabel.text = @"还没有相册";
-    self.emptyDetailLabel.text = @"点下方按钮新建一个相册。\n相册会保存在本机。";
-    [self.emptyActionButton setTitle:@"新建相册" forState:UIControlStateNormal];
-    self.emptyActionButton.menu = nil;
-    self.emptyActionButton.showsMenuAsPrimaryAction = NO;
-}
-
-- (void)emptyActionTapped {
-    if (self.mode == VPLibraryModeAlbums) {
-        [self createAlbumTapped];
+- (void)reloadAlbums {
+    NSMutableArray<NSString *> *allKeys = [NSMutableArray array];
+    for (VPVideoItem *item in [VPLibrary shared].items) {
+        [allKeys addObject:item.url.lastPathComponent];
     }
+
+    NSArray<NSString *> *unclassifiedKeys = [[VPAlbumStore shared] unclassifiedVideoKeysForAllKeys:allKeys];
+    NSMutableArray<VPAlbum *> *display = [NSMutableArray array];
+
+    if (unclassifiedKeys.count > 0) {
+        NSDictionary *dictionary = @{
+            @"id": VPUnclassifiedAlbumID,
+            @"name": @"未分类",
+            @"videoKeys": unclassifiedKeys,
+            @"createdAt": [NSDate distantPast]
+        };
+        VPAlbum *unclassified = [[VPAlbum alloc] initWithDictionary:dictionary];
+        if (unclassified) { [display addObject:unclassified]; }
+    }
+    [display addObjectsFromArray:[VPAlbumStore shared].albums];
+
+    self.displayAlbums = display;
+    [self.collectionView reloadData];
+    [self updateEmptyState];
+}
+
+- (void)updateEmptyState {
+    BOOL empty = self.displayAlbums.count == 0;
+    self.emptyView.hidden = !empty;
+    self.collectionView.hidden = empty;
+}
+
+- (nullable VPVideoItem *)coverItemForAlbum:(VPAlbum *)album visibleCount:(NSUInteger *)visibleCount {
+    NSSet<NSString *> *keys = [NSSet setWithArray:album.videoKeys];
+    VPVideoItem *best = nil;
+    NSUInteger count = 0;
+    for (VPVideoItem *item in [VPLibrary shared].items) {
+        if (![keys containsObject:item.url.lastPathComponent]) { continue; }
+        count += 1;
+        if (!best) {
+            best = item;
+            continue;
+        }
+        NSDate *date = item.modifiedAt;
+        NSDate *bestDate = best.modifiedAt;
+        if (date && (!bestDate || [date compare:bestDate] == NSOrderedDescending)) {
+            best = item;
+        }
+    }
+    if (visibleCount) { *visibleCount = count; }
+    return best;
+}
+
+- (void)libraryItemUpdated:(NSNotification *)note {
+    [self.collectionView reloadData];
+    [self updateEmptyState];
+}
+
+- (void)albumsChanged:(NSNotification *)note {
+    [self reloadAlbums];
+}
+
+#pragma mark - 新建相册
+
+- (void)createAlbumTapped {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"新建相册"
+                                                                   message:@"给相册起个名字，相册只保存在本机。"
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField *textField) {
+        textField.placeholder = @"例如：旅行、家人";
+        textField.clearButtonMode = UITextFieldViewModeWhileEditing;
+        textField.autocapitalizationType = UITextAutocapitalizationTypeNone;
+        textField.autocorrectionType = UITextAutocorrectionTypeNo;
+        textField.returnKeyType = UIReturnKeyDone;
+    }];
+    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+
+    __weak typeof(self) weakSelf = self;
+    [alert addAction:[UIAlertAction actionWithTitle:@"新建" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) { return; }
+
+        NSString *text = alert.textFields.firstObject.text ?: @"";
+        NSString *errorText = nil;
+        VPAlbum *album = [[VPAlbumStore shared] createAlbumNamed:text errorText:&errorText];
+        if (!album) {
+            [self presentCreateError:errorText ?: @"相册创建失败，请稍后再试。"];
+            return;
+        }
+
+        NSUInteger index = [self.displayAlbums indexOfObjectIdenticalTo:album];
+        if (index != NSNotFound) {
+            NSIndexPath *path = [NSIndexPath indexPathForItem:index inSection:0];
+            [self.collectionView scrollToItemAtIndexPath:path
+                                        atScrollPosition:UICollectionViewScrollPositionCenteredVertically
+                                                animated:YES];
+        }
+
+        UIImpactFeedbackGenerator *feedback = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+        [feedback impactOccurred];
+        VPLogLine(@"Albums", @"首页新建相册：%@", album.name);
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)presentCreateError:(NSString *)message {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"没法新建相册"
+                                                                       message:message
+                                                                preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
+        [self presentViewController:alert animated:YES completion:nil];
+    });
+}
+
+#pragma mark - UICollectionView
+
+- (NSInteger)collectionView:(UICollectionView *)collectionView numberOfItemsInSection:(NSInteger)section {
+    return self.displayAlbums.count;
+}
+
+- (UICollectionViewCell *)collectionView:(UICollectionView *)collectionView cellForItemAtIndexPath:(NSIndexPath *)indexPath {
+    VPAlbumGridCell *cell = [collectionView dequeueReusableCellWithReuseIdentifier:@"album" forIndexPath:indexPath];
+    VPAlbum *album = self.displayAlbums[indexPath.item];
+    NSUInteger visibleCount = 0;
+    VPVideoItem *coverItem = [self coverItemForAlbum:album visibleCount:&visibleCount];
+    [cell configureWithAlbum:album coverItem:coverItem videoCount:visibleCount];
+    return cell;
+}
+
+- (void)collectionView:(UICollectionView *)collectionView didSelectItemAtIndexPath:(NSIndexPath *)indexPath {
+    VPAlbum *album = self.displayAlbums[indexPath.item];
+    VPAlbumDetailViewController *detail = [[VPAlbumDetailViewController alloc] initWithAlbum:album];
+    [self.navigationController pushViewController:detail animated:YES];
 }
 
 - (void)buildImportOverlay {
@@ -502,6 +476,7 @@ typedef NS_ENUM(NSInteger, VPLibraryMode) {
         [rule.leadingAnchor constraintEqualToAnchor:self.importCard.leadingAnchor],
         [rule.trailingAnchor constraintEqualToAnchor:self.importCard.trailingAnchor],
         [rule.heightAnchor constraintEqualToConstant:0.5],
+        self.importCancelSpacing,
 
         [self.importCancelButton.topAnchor constraintEqualToAnchor:rule.bottomAnchor],
         [self.importCancelButton.leadingAnchor constraintEqualToAnchor:self.importCard.leadingAnchor constant:8],
@@ -511,274 +486,7 @@ typedef NS_ENUM(NSInteger, VPLibraryMode) {
     ]];
 }
 
-#pragma mark - 数据
-
-- (void)libraryItemUpdated:(NSNotification *)note {
-    if (self.mode != VPLibraryModeVideos) { return; }
-    NSInteger index = [[VPLibrary shared].items indexOfObject:note.object];
-    if (index != NSNotFound) {
-        NSIndexPath *path = [NSIndexPath indexPathForRow:index inSection:0];
-        [self.tableView reloadRowsAtIndexPaths:@[path] withRowAnimation:UITableViewRowAnimationNone];
-    }
-}
-
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    if (self.mode == VPLibraryModeAlbums) {
-        return [VPAlbumStore shared].albums.count;
-    }
-    return [VPLibrary shared].items.count;
-}
-
-- (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
-    return self.mode == VPLibraryModeAlbums ? 44 : 0;
-}
-
-- (UIView *)tableView:(UITableView *)tableView viewForHeaderInSection:(NSInteger)section {
-    if (self.mode != VPLibraryModeAlbums) { return nil; }
-
-    UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, tableView.bounds.size.width, 44)];
-    header.backgroundColor = [VPTheme background];
-
-    UILabel *label = [[UILabel alloc] init];
-    label.translatesAutoresizingMaskIntoConstraints = NO;
-    label.text = @"我的相册";
-    label.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
-    label.textColor = [VPTheme secondaryLabel];
-    [header addSubview:label];
-
-    UIButton *add = [UIButton buttonWithType:UIButtonTypeSystem];
-    add.translatesAutoresizingMaskIntoConstraints = NO;
-    [add setTitle:@"新建" forState:UIControlStateNormal];
-    [add setImage:[UIImage systemImageNamed:@"plus"] forState:UIControlStateNormal];
-    add.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
-    add.tintColor = [VPTheme accent];
-    add.contentEdgeInsets = UIEdgeInsetsMake(0, 10, 0, 0);
-    add.imageEdgeInsets = UIEdgeInsetsMake(0, 0, 0, 6);
-    add.titleEdgeInsets = UIEdgeInsetsMake(0, 6, 0, 0);
-    [add addTarget:self action:@selector(createAlbumTapped) forControlEvents:UIControlEventTouchUpInside];
-    [header addSubview:add];
-
-    [NSLayoutConstraint activateConstraints:@[
-        [label.leadingAnchor constraintEqualToAnchor:header.leadingAnchor constant:16],
-        [label.centerYAnchor constraintEqualToAnchor:header.centerYAnchor],
-
-        [add.trailingAnchor constraintEqualToAnchor:header.trailingAnchor constant:-8],
-        [add.centerYAnchor constraintEqualToAnchor:header.centerYAnchor],
-        [add.heightAnchor constraintEqualToConstant:44],
-        [add.widthAnchor constraintGreaterThanOrEqualToConstant:64]
-    ]];
-    return header;
-}
-
-- (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
-    return self.mode == VPLibraryModeAlbums ? 88 : 91;
-}
-
-- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
-    if (self.mode == VPLibraryModeAlbums) {
-        VPAlbumCell *cell = [tableView dequeueReusableCellWithIdentifier:@"album" forIndexPath:indexPath];
-        [cell configureWithAlbum:[VPAlbumStore shared].albums[indexPath.row]];
-        return cell;
-    }
-    VPVideoCell *cell = [tableView dequeueReusableCellWithIdentifier:@"video" forIndexPath:indexPath];
-    [cell configureWithItem:[VPLibrary shared].items[indexPath.row]];
-    return cell;
-}
-
-- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
-    [tableView deselectRowAtIndexPath:indexPath animated:YES];
-    if (self.mode == VPLibraryModeAlbums) {
-        // 相册内容页和加视频在后续阶段接入。
-        return;
-    }
-    VPVideoItem *item = [VPLibrary shared].items[indexPath.row];
-    VPLogLine(@"LibraryUI", @"点开列表项 %@", item.name);
-    [self playItem:item];
-}
-
-- (UISwipeActionsConfiguration *)tableView:(UITableView *)tableView trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath {
-    if (self.mode == VPLibraryModeAlbums) { return nil; }
-    VPVideoItem *item = [VPLibrary shared].items[indexPath.row];
-    UIContextualAction *delete = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleDestructive
-                                                                         title:@"删除"
-                                                                       handler:^(UIContextualAction *action, UIView *sourceView, void (^completionHandler)(BOOL)) {
-        completionHandler(YES);
-        [self confirmDeleteItem:item completion:^(BOOL ok) {}];
-    }];
-    delete.backgroundColor = [VPTheme danger];
-    return [UISwipeActionsConfiguration configurationWithActions:@[delete]];
-}
-
-- (UIContextMenuConfiguration *)tableView:(UITableView *)tableView contextMenuConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath point:(CGPoint)point {
-    if (self.mode == VPLibraryModeAlbums) { return nil; }
-    VPVideoItem *item = [VPLibrary shared].items[indexPath.row];
-    return [UIContextMenuConfiguration configurationWithIdentifier:nil previewProvider:nil actionProvider:^UIMenu *(NSArray<UIMenuElement *> *suggestedActions) {
-        UIAction *detail = [UIAction actionWithTitle:@"详情" image:[UIImage systemImageNamed:@"info.circle"] identifier:nil handler:^(UIAction *action) {
-            [self openDetailForItem:item];
-        }];
-        UIAction *rename = [UIAction actionWithTitle:@"重命名" image:[UIImage systemImageNamed:@"square.and.pencil"] identifier:nil handler:^(UIAction *action) {
-            [self presentRenameForItem:item];
-        }];
-        UIAction *remove = [UIAction actionWithTitle:@"删除" image:[UIImage systemImageNamed:@"trash"] identifier:nil handler:^(UIAction *action) {
-            [self confirmDeleteItem:item completion:^(BOOL finished) {}];
-        }];
-        remove.attributes = UIMenuElementAttributesDestructive;
-        return [UIMenu menuWithTitle:item.name children:@[detail, rename, remove]];
-    }];
-}
-
-- (void)openDetailForItem:(VPVideoItem *)item {
-    VPDetailViewController *detail = [[VPDetailViewController alloc] initWithItem:item];
-    [self.navigationController pushViewController:detail animated:YES];
-}
-
-- (void)presentRenameForItem:(VPVideoItem *)item {
-    NSString *message = item.fileExtension.length > 0
-        ? [NSString stringWithFormat:@"扩展名 .%@ 保持不变", item.fileExtension]
-        : nil;
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"重命名"
-                                                                   message:message
-                                                            preferredStyle:UIAlertControllerStyleAlert];
-    [alert addTextFieldWithConfigurationHandler:^(UITextField *textField) {
-        textField.text = item.name;
-        textField.clearButtonMode = UITextFieldViewModeWhileEditing;
-        textField.autocapitalizationType = UITextAutocapitalizationTypeNone;
-        textField.autocorrectionType = UITextAutocorrectionTypeNo;
-        textField.returnKeyType = UIReturnKeyDone;
-    }];
-    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-    __weak typeof(self) weakSelf = self;
-    [alert addAction:[UIAlertAction actionWithTitle:@"确定" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-        NSString *text = alert.textFields.firstObject.text ?: @"";
-        NSString *reason = nil;
-        BOOL ok = [[VPLibrary shared] renameItem:item toBaseName:text error:&reason];
-        if (!ok) {
-            [weakSelf presentRenameError:reason ?: @"改名失败"];
-            return;
-        }
-        [weakSelf.tableView reloadData];
-        [weakSelf updateEmptyState];
-    }]];
-    [self presentViewController:alert animated:YES completion:nil];
-}
-
-- (void)presentRenameError:(NSString *)message {
-    // 等重命名输入框收完再弹，避免 present 撞在一起
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"改名失败"
-                                                                       message:message
-                                                                preferredStyle:UIAlertControllerStyleAlert];
-        [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
-        [self presentViewController:alert animated:YES completion:nil];
-    });
-}
-
-- (void)confirmDeleteItem:(VPVideoItem *)item completion:(void (^)(BOOL))completion {
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"删除这个视频？"
-                                                                   message:[NSString stringWithFormat:@"「%@」会从本机彻底删除，不能恢复。", item.name]
-                                                            preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"删除" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
-        VPLogLine(@"LibraryUI", @"确认删除 %@", item.name);
-        BOOL ok = [[VPLibrary shared] deleteItem:item];
-        [self.tableView reloadData];
-        [self updateEmptyState];
-        if (completion) { completion(ok); }
-    }]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) {
-        if (completion) { completion(NO); }
-    }]];
-    [self presentViewController:alert animated:YES completion:nil];
-}
-
-- (void)updateEmptyState {
-    BOOL albumMode = self.mode == VPLibraryModeAlbums;
-    NSUInteger count = albumMode ? [VPAlbumStore shared].albums.count : [VPLibrary shared].items.count;
-    BOOL empty = count == 0;
-    self.emptyView.hidden = !empty;
-    self.tableView.hidden = empty;
-
-    if (empty) {
-        if (albumMode) {
-            [self configureEmptyStateForAlbums];
-        } else {
-            [self configureEmptyStateForVideos];
-        }
-    }
-}
-
-- (void)modeChanged:(UISegmentedControl *)sender {
-    self.mode = sender.selectedSegmentIndex == VPLibraryModeAlbums ? VPLibraryModeAlbums : VPLibraryModeVideos;
-    [self.tableView reloadData];
-    [self updateEmptyState];
-
-    CGFloat top = -self.tableView.adjustedContentInset.top;
-    [self.tableView setContentOffset:CGPointMake(0, top) animated:NO];
-    VPLogLine(@"LibraryUI", @"主页切换到%@", self.mode == VPLibraryModeAlbums ? @"相册" : @"全部视频");
-}
-
-- (void)albumsChanged:(NSNotification *)note {
-    if (self.mode != VPLibraryModeAlbums) { return; }
-    [self.tableView reloadData];
-    [self updateEmptyState];
-}
-
-#pragma mark - 新建相册
-
-- (void)createAlbumTapped {
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"新建相册"
-                                                                   message:@"给相册起个名字，相册只保存在本机。"
-                                                            preferredStyle:UIAlertControllerStyleAlert];
-    [alert addTextFieldWithConfigurationHandler:^(UITextField *textField) {
-        textField.placeholder = @"例如：旅行、家人";
-        textField.clearButtonMode = UITextFieldViewModeWhileEditing;
-        textField.autocapitalizationType = UITextAutocapitalizationTypeNone;
-        textField.autocorrectionType = UITextAutocorrectionTypeNo;
-        textField.returnKeyType = UIReturnKeyDone;
-    }];
-    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-
-    __weak typeof(self) weakSelf = self;
-    [alert addAction:[UIAlertAction actionWithTitle:@"新建" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-        __strong typeof(weakSelf) self = weakSelf;
-        if (!self) { return; }
-
-        NSString *text = alert.textFields.firstObject.text ?: @"";
-        NSString *errorText = nil;
-        VPAlbum *album = [[VPAlbumStore shared] createAlbumNamed:text errorText:&errorText];
-        if (!album) {
-            [self presentCreateError:errorText ?: @"相册创建失败，请稍后再试。"];
-            return;
-        }
-
-        if (self.mode == VPLibraryModeAlbums) {
-            NSInteger index = [[VPAlbumStore shared].albums indexOfObjectIdenticalTo:album];
-            if (index != NSNotFound) {
-                NSIndexPath *path = [NSIndexPath indexPathForRow:index inSection:0];
-                [self.tableView scrollToRowAtIndexPath:path
-                                      atScrollPosition:UITableViewScrollPositionMiddle
-                                              animated:YES];
-            }
-        }
-
-        UIImpactFeedbackGenerator *feedback = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
-        [feedback impactOccurred];
-        VPLogLine(@"Albums", @"主页新建相册成功：%@", album.name);
-    }]];
-    [self presentViewController:alert animated:YES completion:nil];
-}
-
-- (void)presentCreateError:(NSString *)message {
-    // 等新建输入框收完再弹，避免两个 alert 的 present 撞在一起。
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"没法新建相册"
-                                                                       message:message
-                                                                preferredStyle:UIAlertControllerStyleAlert];
-        [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
-        [self presentViewController:alert animated:YES completion:nil];
-    });
-}
-
-#pragma mark - 播放
+#pragma mark - 播放 / 导入
 
 - (void)playItem:(VPVideoItem *)item {
     NSArray<VPVideoItem *> *sequence = [VPLibrary shared].items;
@@ -786,8 +494,6 @@ typedef NS_ENUM(NSInteger, VPLibraryMode) {
     player.modalPresentationStyle = UIModalPresentationFullScreen;
     [self presentViewController:player animated:YES completion:nil];
 }
-
-#pragma mark - 导入
 
 - (UIMenu *)importMenu {
     __weak typeof(self) weakSelf = self;
@@ -805,7 +511,13 @@ typedef NS_ENUM(NSInteger, VPLibraryMode) {
         VPLogLine(@"LibraryUI", @"选择从文件导入");
         [weakSelf importFromFiles];
     }];
-    return [UIMenu menuWithTitle:@"" children:@[photos, files]];
+    UIAction *album = [UIAction actionWithTitle:@"新建相册"
+                                         image:[UIImage systemImageNamed:@"rectangle.stack.badge.plus"]
+                                    identifier:nil
+                                       handler:^(UIAction *action) {
+        [weakSelf createAlbumTapped];
+    }];
+    return [UIMenu menuWithTitle:@"" children:@[photos, files, album]];
 }
 
 - (void)importFromFiles {
@@ -857,7 +569,6 @@ typedef NS_ENUM(NSInteger, VPLibraryMode) {
         self.importDetailLabel.text = [NSString stringWithFormat:@"%@ · 正在读取原片", counter];
         [self.importProgressView setProgress:(double)index / (double)safeTotal animated:YES];
 
-        // 读原片超过 2.5 秒还没动静，多半是在从 iCloud 下载，给个明确说法。
         __weak typeof(self) weakSelf = self;
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             __strong typeof(weakSelf) self = weakSelf;
@@ -879,13 +590,10 @@ typedef NS_ENUM(NSInteger, VPLibraryMode) {
     self.importCancelling = NO;
     self.importLoadingToken += 1;
     [self endImport];
-    [self.tableView reloadData];
-    [self updateEmptyState];
+    [self reloadAlbums];
 
     if (added.count > 0) {
-        [self.tableView scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:0]
-                              atScrollPosition:UITableViewScrollPositionTop
-                                      animated:YES];
+        [self.collectionView setContentOffset:CGPointMake(0, -self.collectionView.adjustedContentInset.top) animated:YES];
     }
 
     if (failedCount > 0) {
@@ -922,11 +630,8 @@ typedef NS_ENUM(NSInteger, VPLibraryMode) {
     [[VPLibrary shared] importURLs:urls moveFile:NO completion:^(NSArray<VPVideoItem *> *added) {
         __strong typeof(weakSelf) self = weakSelf;
         [self endImport];
-        [self.tableView reloadData];
-        [self updateEmptyState];
-        if (added.count == 1) {
-            [self playItem:added.firstObject];
-        } else if (added.count > 1) {
+        [self reloadAlbums];
+        if (added.count > 0) {
             [self playItem:added.firstObject];
         }
     }];
@@ -988,35 +693,18 @@ typedef NS_ENUM(NSInteger, VPLibraryMode) {
     [[VPLibrary shared] importURLs:urls moveFile:move completion:^(NSArray<VPVideoItem *> *added) {
         __strong typeof(weakSelf) self = weakSelf;
         [self endImport];
-        [self.tableView reloadData];
-        [self updateEmptyState];
+        [self reloadAlbums];
         if (added.count > 0) {
             [self playItem:added.firstObject];
         }
     }];
 }
 
-#pragma mark - 排序 / 设置
+#pragma mark - 设置 / 诊断
 
 - (void)diagnosticsTapped {
     VPDiagnosticsViewController *diagnostics = [[VPDiagnosticsViewController alloc] initWithNibName:nil bundle:nil];
     [self.navigationController pushViewController:diagnostics animated:YES];
-}
-
-- (void)sortTapped {
-    VPSortMode current = [VPLibrary shared].sortMode;
-    NSArray<NSString *> *titles = @[@"最近添加", @"名称", @"时长", @"大小"];
-    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"排序方式" message:nil preferredStyle:UIAlertControllerStyleActionSheet];
-    for (NSInteger i = 0; i < titles.count; i++) {
-        NSString *title = (i == current) ? [@"✓ " stringByAppendingString:titles[i]] : titles[i];
-        [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-            [VPLibrary shared].sortMode = (VPSortMode)i;
-            VPLogLine(@"LibraryUI", @"排序 = %@", titles[i]);
-            [self.tableView reloadData];
-        }]];
-    }
-    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-    [self presentViewController:sheet animated:YES completion:nil];
 }
 
 - (void)openSettings {
