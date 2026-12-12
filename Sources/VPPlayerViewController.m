@@ -975,7 +975,13 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     nav.modalPresentationStyle = UIModalPresentationPageSheet;
     nav.navigationBar.prefersLargeTitles = NO;
     UISheetPresentationController *sheet = nav.sheetPresentationController;
-    sheet.detents = @[UISheetPresentationControllerDetent.mediumDetent];
+    // 内容只有一张设备卡片，用内容高度而不是固定半屏，避免下面留一大片空白。
+    UISheetPresentationControllerDetent *castDetent =
+        [UISheetPresentationControllerDetent customDetentWithIdentifier:@"VPCastSheet"
+            resolver:^CGFloat(id<UISheetPresentationControllerDetentResolutionContext> context) {
+                return 280.0;
+            }];
+    sheet.detents = @[castDetent];
     sheet.prefersGrabberVisible = YES;
     sheet.preferredCornerRadius = 20;
     [self presentViewController:nav animated:YES completion:nil];

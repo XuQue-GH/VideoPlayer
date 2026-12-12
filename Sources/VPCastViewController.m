@@ -15,11 +15,6 @@
                                                       target:self
                                                       action:@selector(doneTapped)];
 
-    UILabel *sectionLabel = [[UILabel alloc] init];
-    sectionLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
-    sectionLabel.textColor = [UIColor secondaryLabelColor];
-    sectionLabel.text = @"选择 AirPlay 设备";
-
     UIView *card = [[UIView alloc] init];
     card.backgroundColor = [UIColor secondarySystemBackgroundColor];
     card.layer.cornerRadius = 14;
@@ -36,20 +31,9 @@
     UILabel *titleLabel = [[UILabel alloc] init];
     titleLabel.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
     titleLabel.textColor = [UIColor labelColor];
-    titleLabel.text = @"选择投屏设备";
+    titleLabel.text = @"选择 AirPlay 设备";
     titleLabel.numberOfLines = 0;
-
-    UILabel *detailLabel = [[UILabel alloc] init];
-    detailLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightRegular];
-    detailLabel.textColor = [UIColor secondaryLabelColor];
-    detailLabel.text = @"点右侧 AirPlay 图标，选择电视或音箱";
-    detailLabel.numberOfLines = 0;
-
-    UIStackView *textStack = [[UIStackView alloc] initWithArrangedSubviews:@[titleLabel, detailLabel]];
-    textStack.translatesAutoresizingMaskIntoConstraints = NO;
-    textStack.axis = UILayoutConstraintAxisVertical;
-    textStack.spacing = 3;
-    [card addSubview:textStack];
+    [card addSubview:titleLabel];
 
     [NSLayoutConstraint activateConstraints:@[
         [picker.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-16],
@@ -57,10 +41,10 @@
         [picker.widthAnchor constraintEqualToConstant:48],
         [picker.heightAnchor constraintEqualToConstant:48],
 
-        [textStack.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:16],
-        [textStack.trailingAnchor constraintEqualToAnchor:picker.leadingAnchor constant:-14],
-        [textStack.topAnchor constraintEqualToAnchor:card.topAnchor constant:14],
-        [textStack.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-14]
+        [titleLabel.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:18],
+        [titleLabel.trailingAnchor constraintEqualToAnchor:picker.leadingAnchor constant:-14],
+        [titleLabel.centerYAnchor constraintEqualToAnchor:card.centerYAnchor],
+        [card.heightAnchor constraintGreaterThanOrEqualToConstant:64]
     ]];
 
     // 整张卡片都可点，但弹出的仍然是系统 AirPlay 设备面板。
@@ -84,7 +68,7 @@
     hintLabel.text = @"找不到设备？也可以在控制中心使用「屏幕镜像」或蓝牙。";
     hintLabel.numberOfLines = 0;
 
-    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[sectionLabel, card, hintLabel]];
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[card, hintLabel]];
     stack.translatesAutoresizingMaskIntoConstraints = NO;
     stack.axis = UILayoutConstraintAxisVertical;
     stack.spacing = 12;
