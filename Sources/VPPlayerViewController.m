@@ -1096,7 +1096,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 }
 
 - (UIInterfaceOrientation)currentInterfaceOrientation {
-    UIWindowScene *scene = self.view.window.windowScene;
+    UIWindowScene *scene = [self activeWindowScene];
     if (scene && scene.interfaceOrientation != UIInterfaceOrientationUnknown) {
         return scene.interfaceOrientation;
     }
@@ -1144,16 +1144,14 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
             });
         }];
     } else {
-        // 兼容旧式窗口生命周期：没有 window scene 时用设备方向刷新触发旋转。
+        // 兼容旧式窗口生命周期：没有 window scene 时用 UIKit 旧入口刷新方向。
+        // iOS 16 已不支持 setValue:forKey:@"orientation"，这里只走公开的旧入口。
         VPLogLine(@"PlayerUI", @"没有 window scene，使用旧式方向刷新");
         dispatch_async(dispatch_get_main_queue(), ^{
-            @try {
-                UIDeviceOrientation deviceOrientation =
-                    (mask & UIInterfaceOrientationMaskLandscape) != 0 ? UIDeviceOrientationLandscapeLeft : UIDeviceOrientationPortrait;
-                [[UIDevice currentDevice] setValue:@(deviceOrientation) forKey:@"orientation"];
-            } @catch (__unused NSException *exception) {
-                VPLogLine(@"PlayerUI", @"旧式方向刷新失败");
-            }
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+            [UIViewController attemptRotationToDeviceOrientation];
+#pragma clang diagnostic pop
             [weakSelf setNeedsUpdateOfSupportedInterfaceOrientations];
             [weakSelf updateOrientationButton];
         });
