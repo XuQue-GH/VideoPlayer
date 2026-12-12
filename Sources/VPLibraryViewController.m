@@ -128,18 +128,15 @@
                                                           target:nil
                                                           action:nil];
     add.menu = [self importMenu];
-    UIBarButtonItem *newAlbum = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"rectangle.stack.badge.plus"]
-                                                                style:UIBarButtonItemStylePlain
-                                                               target:self
-                                                               action:@selector(createAlbumTapped)];
-    newAlbum.accessibilityLabel = @"新建相册";
+    add.accessibilityLabel = @"添加内容";
     UIBarButtonItem *diagnostics = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"doc.text.magnifyingglass"]
                                                                     style:UIBarButtonItemStylePlain
                                                                    target:self
                                                                    action:@selector(diagnosticsTapped)];
     diagnostics.accessibilityLabel = @"诊断日志";
-    // 数组顺序是从右往左排：诊断放在最左，导入和新相册靠右。
-    self.navigationItem.rightBarButtonItems = @[settings, add, newAlbum, diagnostics];
+    // 数组顺序是从右往左排：诊断放在最左，单一「＋」靠右。
+    // 新建相册与两个导入动作都收进这一个菜单，顶部只保留 3 个动作。
+    self.navigationItem.rightBarButtonItems = @[settings, add, diagnostics];
 }
 
 - (void)applyNavBarAppearance {
@@ -198,7 +195,7 @@
 
     UILabel *detail = [[UILabel alloc] init];
     detail.translatesAutoresizingMaskIntoConstraints = NO;
-    detail.text = @"点右上角 + 新建一个相册。\n导入的视频会自动进入「未分类」相册。";
+    detail.text = @"点右上角 + 新建相册，或从相册 / 文件导入。\n导入的视频会自动进入「未分类」相册。";
     detail.font = [UIFont systemFontOfSize:13 weight:UIFontWeightRegular];
     detail.textColor = [VPTheme secondaryLabel];
     detail.numberOfLines = 0;
@@ -645,6 +642,12 @@
 
 - (UIMenu *)importMenu {
     __weak typeof(self) weakSelf = self;
+    UIAction *album = [UIAction actionWithTitle:@"新建相册"
+                                         image:[UIImage systemImageNamed:@"rectangle.stack.badge.plus"]
+                                    identifier:nil
+                                       handler:^(UIAction *action) {
+        [weakSelf createAlbumTapped];
+    }];
     UIAction *photos = [UIAction actionWithTitle:@"从相册导入"
                                           image:[UIImage systemImageNamed:@"photo.on.rectangle"]
                                      identifier:nil
@@ -659,13 +662,8 @@
         VPLogLine(@"LibraryUI", @"选择从文件导入");
         [weakSelf importFromFiles];
     }];
-    UIAction *album = [UIAction actionWithTitle:@"新建相册"
-                                         image:[UIImage systemImageNamed:@"rectangle.stack.badge.plus"]
-                                    identifier:nil
-                                       handler:^(UIAction *action) {
-        [weakSelf createAlbumTapped];
-    }];
-    return [UIMenu menuWithTitle:@"" children:@[photos, files, album]];
+    // 单一「＋」菜单：先新建，再导入；三项都从这里进入。
+    return [UIMenu menuWithTitle:@"" children:@[album, photos, files]];
 }
 
 - (BOOL)importIsBusy {
