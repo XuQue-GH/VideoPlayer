@@ -65,6 +65,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 @property (nonatomic, strong) UIButton *speedButton;
 @property (nonatomic, strong) UIButton *fitButton;
 @property (nonatomic, strong) UIButton *loopButton;
+@property (nonatomic, strong) UIButton *orientationButton;
 @property (nonatomic, strong) UIButton *lockButton;
 @property (nonatomic, strong) UIButton *menuButton;
 @property (nonatomic, strong) UIButton *unlockButton;
@@ -90,10 +91,16 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 @property (nonatomic) BOOL dragRejected;
 
 @property (nonatomic) VPLoopMode loopMode;
+@property (nonatomic) UIInterfaceOrientationMask orientationMask;
 
 - (void)updateTimeLabelsForCurrentTime:(double)current duration:(double)duration;
 - (void)flashImageNamed:(NSString *)name text:(NSString *)text;
 - (void)castTapped;
+- (void)orientationTapped;
+- (void)updateOrientationButton;
+- (void)updateOrientationButtonForLandscape:(BOOL)landscape;
+- (void)applyOrientationMask:(UIInterfaceOrientationMask)mask;
+- (UIInterfaceOrientation)currentInterfaceOrientation;
 
 @end
 
@@ -109,6 +116,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
         if (_index == NSNotFound) { _index = 0; }
         _item = _items[_index];
         _controlsVisible = YES;
+        _orientationMask = UIInterfaceOrientationMaskAllButUpsideDown;
         _loopMode = (VPLoopMode)[[NSUserDefaults standardUserDefaults] integerForKey:@"vp.loopMode"];
     }
     return self;
@@ -153,6 +161,16 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
         [self scheduleHide];
     }
     [self setNeedsStatusBarAppearanceUpdate];
+    [self updateOrientationButton];
+}
+
+- (void)viewWillTransitionToSize:(CGSize)size withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator {
+    [super viewWillTransitionToSize:size withTransitionCoordinator:coordinator];
+    __weak typeof(self) weakSelf = self;
+    [coordinator animateAlongsideTransition:nil completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {
+        [weakSelf updateOrientationButton];
+        [weakSelf.engine applyFitMode];
+    }];
 }
 
 - (void)didReceiveMemoryWarning {
@@ -190,7 +208,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 }
 
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations {
-    return UIInterfaceOrientationMaskAllButUpsideDown;
+    return self.orientationMask ?: UIInterfaceOrientationMaskAllButUpsideDown;
 }
 
 - (BOOL)prefersHomeIndicatorAutoHidden {
@@ -446,8 +464,10 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     self.loopButton = [self utilityButtonSymbol:nil title:@"循环" subtitle:nil];
     [self applyLoopIcon];
     [self.loopButton addTarget:self action:@selector(loopTapped) forControlEvents:UIControlEventTouchUpInside];
+    self.orientationButton = [self utilityButtonSymbol:@"rectangle.landscape" title:@"横屏" subtitle:nil];
+    [self.orientationButton addTarget:self action:@selector(orientationTapped) forControlEvents:UIControlEventTouchUpInside];
     UIStackView *utilities = [[UIStackView alloc] initWithArrangedSubviews:@[
-        self.speedButton, self.fitButton, self.loopButton
+        self.speedButton, self.fitButton, self.loopButton, self.orientationButton
     ]];
     utilities.translatesAutoresizingMaskIntoConstraints = NO;
     utilities.axis = UILayoutConstraintAxisHorizontal;
@@ -766,7 +786,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     } else {
         if (symbol.length > 0) {
             config.image = [UIImage systemImageNamed:symbol];
-            config.preferredSymbolConfigurationForImage = [UIImageSymbolConfiguration configurationWithPointSize:16 weight:UIFontWeightSemibold];
+            config.preferredSymbolConfigurationForImage = [UIImageSymbolConfiguration configurationWithPointSize:17 weight:UIFontWeightSemibold];
         } else {
             config.image = nil;
         }
@@ -1042,6 +1062,64 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     [[NSUserDefaults standardUserDefaults] setInteger:self.loopMode forKey:@"vp.loopMode"];
     [self refreshUtilityButtons];
     [self flashImageNamed:@"VPLoopIcon" text:[self loopText]];
+    [self showControlsTemporarily];
+}
+
+#pragma mark - 横竖屏
+
+- (UIInterfaceOrientation)currentInterfaceOrientation {
+    UIWindowScene *scene = self.view.window.windowScene;
+    if (scene && scene.interfaceOrientation != UIInterfaceOrientationUnknown) {
+        return scene.interfaceOrientation;
+    }
+    CGSize size = self.view.bounds.size;
+    return size.width > size.height ? UIInterfaceOrientationLandscapeLeft : UIInterfaceOrientationPortrait;
+}
+
+- (void)updateOrientationButtonForLandscape:(BOOL)landscape {
+    if (!self.orientationButton) { return; }
+    [self updateUtilityButton:self.orientationButton
+                       symbol:(landscape ? @"rectangle.portrait" : @"rectangle.landscape")
+                        title:(landscape ? @"竖屏" : @"横屏")
+                     subtitle:nil
+                       active:NO];
+}
+
+- (void)updateOrientationButton {
+    [self updateOrientationButtonForLandscape:UIInterfaceOrientationIsLandscape([self currentInterfaceOrientation])];
+}
+
+- (void)orientationTapped {
+    UIInterfaceOrientation current = [self currentInterfaceOrientation];
+    BOOL toLandscape = UIInterfaceOrientationIsPortrait(current);
+    UIInterfaceOrientationMask target = toLandscape ? UIInterfaceOrientationMaskLandscape : UIInterfaceOrientationMaskPortrait;
+    [self applyOrientationMask:target];
+}
+
+- (void)applyOrientationMask:(UIInterfaceOrientationMask)mask {
+    UIWindowScene *scene = self.view.window.windowScene;
+    if (!scene) {
+        VPLogLine(@"PlayerUI", @"横竖屏切换失败：没有 window scene");
+        [self updateOrientationButton];
+        return;
+    }
+
+    self.orientationMask = mask;
+    [self setNeedsUpdateOfSupportedInterfaceOrientations];
+
+    UIWindowSceneGeometryPreferencesIOS *preferences =
+        [[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:mask];
+    __weak typeof(self) weakSelf = self;
+    [scene requestGeometryUpdateWithPreferences:preferences errorHandler:^(NSError *error) {
+        VPLogLine(@"PlayerUI", @"横竖屏切换失败：%@", error.localizedDescription ?: @"未知错误");
+        weakSelf.orientationMask = UIInterfaceOrientationMaskAllButUpsideDown;
+        [weakSelf setNeedsUpdateOfSupportedInterfaceOrientations];
+        [weakSelf updateOrientationButton];
+        [weakSelf flashIcon:@"exclamationmark.triangle" text:@"切换失败"];
+    }];
+
+    // 先按目标方向更新按钮，旋转完成后 viewWillTransition 会再按实际方向校正。
+    [self updateOrientationButtonForLandscape:(mask & UIInterfaceOrientationMaskLandscape) != 0];
     [self showControlsTemporarily];
 }
 
