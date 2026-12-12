@@ -25,8 +25,8 @@ fi
 VLC_FRAMEWORK="${VLC_FRAMEWORK:-/home/user/vlc-3.3.16/MobileVLCKit.framework}"
 APP_NAME="VideoPlayer"
 DISPLAY_NAME="视频播放器"
-VERSION="1.0.50"
-BUILD_NUMBER="51"
+VERSION="1.0.51"
+BUILD_NUMBER="52"
 
 BUILD_DIR="$ROOT/build"
 OBJ_DIR="$BUILD_DIR/obj"
@@ -72,6 +72,7 @@ echo "==> 链接"
   -framework CoreGraphics \
   -framework QuartzCore \
   -framework AVFoundation \
+  -framework AVKit \
   -framework CoreMedia \
   -framework MediaPlayer \
   -framework UniformTypeIdentifiers \

@@ -72,6 +72,7 @@
     _avItem = [AVPlayerItem playerItemWithAsset:_avAsset];
     _avPlayer = [AVPlayer playerWithPlayerItem:_avItem];
     _avPlayer.actionAtItemEnd = AVPlayerActionAtItemEndNone;
+    _avPlayer.allowsExternalPlayback = YES;
     _avPlayer.volume = _avVolume / 100.0;
     _avPlayer.muted = _avMuted;
 
