@@ -29,6 +29,7 @@
 @property (nonatomic, strong) UIProgressView *importProgressView;
 @property (nonatomic, strong) UIActivityIndicatorView *importSpinner;
 @property (nonatomic, strong) UIButton *importCancelButton;
+@property (nonatomic, strong) NSLayoutConstraint *importCancelHeight;
 @property (nonatomic, strong, nullable) VPPhotoImporter *photoImporter;
 @property (nonatomic) BOOL importBusy;
 @property (nonatomic) BOOL importCancelling;
@@ -272,6 +273,7 @@
     [self.importCancelButton setTitleColor:[VPTheme tertiaryLabel] forState:UIControlStateDisabled];
     [self.importCancelButton addTarget:self action:@selector(cancelImportTapped) forControlEvents:UIControlEventTouchUpInside];
     self.importCancelButton.hidden = YES;
+    self.importCancelHeight = [self.importCancelButton.heightAnchor constraintEqualToConstant:0];
 
     [progressBox addSubview:self.importProgressView];
     [progressBox addSubview:self.importSpinner];
@@ -317,7 +319,7 @@
         [self.importSpinner.widthAnchor constraintEqualToConstant:20],
         [self.importSpinner.heightAnchor constraintEqualToConstant:20],
 
-        [self.importCancelButton.heightAnchor constraintEqualToConstant:44]
+        self.importCancelHeight
     ]];
 }
 
@@ -339,6 +341,7 @@
     }
     self.importCancelButton.hidden = !cancellable;
     self.importCancelButton.enabled = YES;
+    self.importCancelHeight.constant = cancellable ? 44 : 0;
     for (UIBarButtonItem *item in self.navigationItem.rightBarButtonItems) {
         item.enabled = NO;
     }
