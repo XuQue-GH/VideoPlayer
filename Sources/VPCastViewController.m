@@ -64,13 +64,8 @@
         [tapArea.bottomAnchor constraintEqualToAnchor:card.bottomAnchor]
     ]];
 
-    UILabel *hintLabel = [[UILabel alloc] init];
-    hintLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightRegular];
-    hintLabel.textColor = [UIColor tertiaryLabelColor];
-    hintLabel.text = @"找不到设备？也可以在控制中心使用「屏幕镜像」或蓝牙。";
-    hintLabel.numberOfLines = 0;
-
-    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[card, hintLabel]];
+    // 面板只保留设备卡片，不再显示任何操作说明文字，避免多余注释。
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[card]];
     stack.translatesAutoresizingMaskIntoConstraints = NO;
     stack.axis = UILayoutConstraintAxisVertical;
     stack.spacing = 12;

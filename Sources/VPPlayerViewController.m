@@ -1001,7 +1001,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     UISheetPresentationControllerDetent *castDetent =
         [UISheetPresentationControllerDetent customDetentWithIdentifier:@"VPCastSheet"
             resolver:^CGFloat(id<UISheetPresentationControllerDetentResolutionContext> context) {
-                return 220.0;
+                return 170.0;
             }];
     sheet.detents = @[castDetent];
     sheet.prefersGrabberVisible = YES;
