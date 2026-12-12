@@ -4,17 +4,15 @@
 #import "VPPlayerViewController.h"
 #import "VPImageViewController.h"
 #import "VPSettingsViewController.h"
-#import "VPPhotoImporter.h"
 #import "VPLog.h"
 #import "VPDiagnosticsViewController.h"
 #import "VPAlbumStore.h"
 #import "VPAlbum.h"
 #import "VPAlbumGridCell.h"
 #import "VPAlbumDetailViewController.h"
-#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import "VPAppDelegate.h"
 
-@interface VPLibraryViewController () <UICollectionViewDataSource, UICollectionViewDelegate, UIDocumentPickerDelegate>
+@interface VPLibraryViewController () <UICollectionViewDataSource, UICollectionViewDelegate>
 @property (nonatomic, strong) UICollectionView *collectionView;
 @property (nonatomic, strong) UICollectionViewFlowLayout *collectionLayout;
 @property (nonatomic) CGFloat lastCollectionWidth;
@@ -27,15 +25,8 @@
 @property (nonatomic, strong) UILabel *importDetailLabel;
 @property (nonatomic, strong) UIProgressView *importProgressView;
 @property (nonatomic, strong) UIActivityIndicatorView *importSpinner;
-@property (nonatomic, strong) UIButton *importCancelButton;
-@property (nonatomic, strong) NSLayoutConstraint *importCancelHeight;
-@property (nonatomic, strong) NSLayoutConstraint *importCancelSpacing;
-@property (nonatomic, strong, nullable) VPPhotoImporter *photoImporter;
-@property (nonatomic) BOOL importCancelling;
-@property (nonatomic) NSInteger importLoadingToken;
 @property (nonatomic) BOOL didShowAlbumRecoveryAlert;
 @property (nonatomic) BOOL importInProgress;
-@property (nonatomic) BOOL filePickerPresented;
 @property (nonatomic) BOOL pendingImportRetryScheduled;
 @end
 
@@ -126,17 +117,16 @@
                                                                action:@selector(openSettings)];
     UIBarButtonItem *add = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"plus"]
                                                            style:UIBarButtonItemStylePlain
-                                                          target:nil
-                                                          action:nil];
-    add.menu = [self importMenu];
-    add.accessibilityLabel = @"添加内容";
+                                                          target:self
+                                                          action:@selector(createAlbumTapped)];
+    add.accessibilityLabel = @"新建相册";
     UIBarButtonItem *diagnostics = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"doc.text.magnifyingglass"]
                                                                     style:UIBarButtonItemStylePlain
                                                                    target:self
                                                                    action:@selector(diagnosticsTapped)];
     diagnostics.accessibilityLabel = @"诊断日志";
-    // 数组顺序是从右往左排：诊断放在最左，单一「＋」靠右。
-    // 新建相册与两个导入动作都收进这一个菜单，顶部只保留 3 个动作。
+    // 数组顺序是从右往左排：诊断放在最左，新建相册的「＋」靠右。
+    // 导入入口只在相册详情里，首页不再提供导入菜单。
     self.navigationItem.rightBarButtonItems = @[settings, add, diagnostics];
 }
 
@@ -196,7 +186,7 @@
 
     UILabel *detail = [[UILabel alloc] init];
     detail.translatesAutoresizingMaskIntoConstraints = NO;
-    detail.text = @"点右上角 + 新建相册，或从相册 / 文件导入。\n导入的视频和图片会自动进入「未分类」相册。";
+    detail.text = @"点右上角 + 新建相册，再进入相册，\n用相册内的 + 从系统相册或文件导入视频和图片。";
     detail.font = [UIFont systemFontOfSize:13 weight:UIFontWeightRegular];
     detail.textColor = [VPTheme secondaryLabel];
     detail.numberOfLines = 0;
@@ -283,9 +273,9 @@
 
     NSString *message;
     if (hasBackup) {
-        message = @"原来的相册索引无法读取，App 已把损坏文件备份，并以空相册启动。\n\n视频和图片文件还在 Videos / Images 文件夹，不会被删除；你可以重新建相册并把项目加回去。";
+        message = @"原来的相册索引无法读取，App 已把损坏文件备份，并以空相册启动。\n\n视频和图片文件还在 Videos / Images 文件夹，不会被删除；你可以重新建相册，再进入相册用右上角 + 从系统相册或文件重新导入。";
     } else {
-        message = @"原来的相册索引无法读取，也没能完成备份，App 已从空相册启动。\n\n视频和图片文件还在 Videos / Images 文件夹，不会被删除；你可以重新建相册并把项目加回去。";
+        message = @"原来的相册索引无法读取，也没能完成备份，App 已从空相册启动。\n\n视频和图片文件还在 Videos / Images 文件夹，不会被删除；你可以重新建相册，再进入相册用右上角 + 从系统相册或文件重新导入。";
     }
 
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"相册索引损坏"
@@ -571,29 +561,14 @@
     self.importSpinner.hidesWhenStopped = NO;
     self.importSpinner.hidden = YES;
 
-    self.importCancelButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    self.importCancelButton.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.importCancelButton setTitle:@"取消" forState:UIControlStateNormal];
-    self.importCancelButton.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
-    [self.importCancelButton setTitleColor:[VPTheme accent] forState:UIControlStateNormal];
-    [self.importCancelButton setTitleColor:[VPTheme tertiaryLabel] forState:UIControlStateDisabled];
-    [self.importCancelButton addTarget:self action:@selector(cancelImportTapped) forControlEvents:UIControlEventTouchUpInside];
 
-    UIView *rule = [[UIView alloc] init];
-    rule.translatesAutoresizingMaskIntoConstraints = NO;
-    rule.backgroundColor = [VPTheme separator];
 
     [self.importCard addSubview:self.importTitleLabel];
     [self.importCard addSubview:self.importDetailLabel];
     [self.importCard addSubview:self.importProgressView];
     [self.importCard addSubview:self.importSpinner];
-    [self.importCard addSubview:rule];
-    [self.importCard addSubview:self.importCancelButton];
     [self.importOverlay addSubview:self.importCard];
     [self.view addSubview:self.importOverlay];
-
-    self.importCancelHeight = [self.importCancelButton.heightAnchor constraintEqualToConstant:44];
-    self.importCancelSpacing = [rule.topAnchor constraintEqualToAnchor:self.importProgressView.bottomAnchor constant:26];
 
     [NSLayoutConstraint activateConstraints:@[
         [self.importOverlay.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
@@ -624,16 +599,7 @@
         [self.importSpinner.widthAnchor constraintEqualToConstant:20],
         [self.importSpinner.heightAnchor constraintEqualToConstant:20],
 
-        [rule.leadingAnchor constraintEqualToAnchor:self.importCard.leadingAnchor],
-        [rule.trailingAnchor constraintEqualToAnchor:self.importCard.trailingAnchor],
-        [rule.heightAnchor constraintEqualToConstant:0.5],
-        self.importCancelSpacing,
-
-        [self.importCancelButton.topAnchor constraintEqualToAnchor:rule.bottomAnchor],
-        [self.importCancelButton.leadingAnchor constraintEqualToAnchor:self.importCard.leadingAnchor constant:8],
-        [self.importCancelButton.trailingAnchor constraintEqualToAnchor:self.importCard.trailingAnchor constant:-8],
-        self.importCancelHeight,
-        [self.importCard.bottomAnchor constraintEqualToAnchor:self.importCancelButton.bottomAnchor constant:6]
+        [self.importCard.bottomAnchor constraintEqualToAnchor:self.importProgressView.bottomAnchor constant:22]
     ]];
 }
 
@@ -650,34 +616,9 @@
     [self presentViewController:player animated:YES completion:nil];
 }
 
-- (UIMenu *)importMenu {
-    __weak typeof(self) weakSelf = self;
-    UIAction *album = [UIAction actionWithTitle:@"新建相册"
-                                         image:[UIImage systemImageNamed:@"rectangle.stack.badge.plus"]
-                                    identifier:nil
-                                       handler:^(UIAction *action) {
-        [weakSelf createAlbumTapped];
-    }];
-    UIAction *photos = [UIAction actionWithTitle:@"从相册导入"
-                                          image:[UIImage systemImageNamed:@"photo.on.rectangle"]
-                                     identifier:nil
-                                        handler:^(UIAction *action) {
-        VPLogLine(@"LibraryUI", @"选择从相册导入");
-        [weakSelf importFromPhotos];
-    }];
-    UIAction *files = [UIAction actionWithTitle:@"从文件导入"
-                                         image:[UIImage systemImageNamed:@"folder"]
-                                    identifier:nil
-                                       handler:^(UIAction *action) {
-        VPLogLine(@"LibraryUI", @"选择从文件导入");
-        [weakSelf importFromFiles];
-    }];
-    // 单一「＋」菜单：先新建，再导入；三项都从这里进入。
-    return [UIMenu menuWithTitle:@"" children:@[album, photos, files]];
-}
 
 - (BOOL)importIsBusy {
-    return self.importInProgress || self.photoImporter != nil || self.filePickerPresented;
+    return self.importInProgress;
 }
 
 /// 外部文件可能在任意页面被打开；等当前导入/播放/选择器结束后再消费，
@@ -707,149 +648,8 @@
     });
 }
 
-- (void)importFromFiles {
-    if ([self importIsBusy]) {
-        [self showImportBusyAlertIfNeeded];
-        return;
-    }
-    NSMutableArray<UTType *> *types = [NSMutableArray arrayWithObjects:UTTypeMovie, UTTypeVideo, UTTypeJPEG, UTTypePNG, UTTypeHEIC, nil];
-    // Info.plist 里声明了 MKV/WebM 的导入类型；这里显式补上，避免不同系统的
-    // UTType 数据库对自定义扩展名识别不一致。
-    for (NSString *identifier in @[@"com.videolan.mkv", @"org.webmproject.webm",
-                                   @"public.avi", @"public.mpeg", @"public.mpeg-2-transport-stream"]) {
-        UTType *type = [UTType typeWithIdentifier:identifier];
-        if (type && ![types containsObject:type]) { [types addObject:type]; }
-    }
-    UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
-                                              initForOpeningContentTypes:types
-                                              asCopy:YES];
-    picker.delegate = self;
-    picker.allowsMultipleSelection = YES;
-    self.filePickerPresented = YES;
-    [self presentViewController:picker animated:YES completion:nil];
-}
 
-- (void)importFromPhotos {
-    if ([self importIsBusy]) {
-        [self showImportBusyAlertIfNeeded];
-        return;
-    }
 
-    VPPhotoImporter *importer = [[VPPhotoImporter alloc] init];
-    self.photoImporter = importer;
-
-    __weak typeof(self) weakSelf = self;
-    importer.progressHandler = ^(VPPhotoImportStage stage, NSInteger index, NSInteger total, double fraction, NSString *name) {
-        [weakSelf updatePhotoImportStage:stage index:index total:total fraction:fraction name:name];
-    };
-    importer.completionHandler = ^(NSArray<VPVideoItem *> *added, NSInteger failedCount, BOOL cancelled) {
-        [weakSelf finishPhotoImportWithItems:added failedCount:failedCount cancelled:cancelled];
-    };
-    [importer presentPickerFrom:self];
-}
-
-- (void)showImportBusyAlertIfNeeded {
-    if (self.presentedViewController || self.importInProgress) { return; }
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"正在导入"
-                                                                   message:@"等这次导入完成后再试。"
-                                                            preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
-    [self presentViewController:alert animated:YES completion:nil];
-}
-
-- (void)updatePhotoImportStage:(VPPhotoImportStage)stage
-                         index:(NSInteger)index
-                         total:(NSInteger)total
-                      fraction:(double)fraction
-                          name:(NSString *)name {
-    if (self.importCancelling) { return; }
-    self.importLoadingToken += 1;
-    NSInteger token = self.importLoadingToken;
-    if (self.importOverlay.hidden) {
-        [self showImportPanelTitle:@"正在导入" detail:@"" determinate:YES cancellable:YES];
-    }
-
-    self.importProgressView.hidden = NO;
-    self.importSpinner.hidden = YES;
-    [self.importSpinner stopAnimating];
-
-    NSInteger safeTotal = MAX(total, 1);
-    NSInteger position = MIN(index + 1, safeTotal);
-    NSString *counter = [NSString stringWithFormat:@"第 %ld/%ld 个", (long)position, (long)safeTotal];
-
-    if (stage == VPPhotoImportStageLoading) {
-        self.importDetailLabel.text = [NSString stringWithFormat:@"%@ · 正在读取原片", counter];
-        [self.importProgressView setProgress:(double)index / (double)safeTotal animated:YES];
-
-        __weak typeof(self) weakSelf = self;
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            __strong typeof(weakSelf) self = weakSelf;
-            if (!self || self.importCancelling || self.importOverlay.hidden) { return; }
-            if (self.importLoadingToken != token) { return; }
-            self.importDetailLabel.text = [NSString stringWithFormat:@"%@ · 正在从 iCloud 下载，请稍候", counter];
-        });
-    } else {
-        NSString *displayName = name.length > 0 ? name : @"项目";
-        self.importDetailLabel.text = [NSString stringWithFormat:@"%@ · %@", counter, displayName];
-        [self.importProgressView setProgress:MIN(MAX(fraction, 0), 1) animated:YES];
-    }
-}
-
-- (void)finishPhotoImportWithItems:(NSArray<VPVideoItem *> *)added
-                       failedCount:(NSInteger)failedCount
-                         cancelled:(BOOL)cancelled {
-    self.photoImporter = nil;
-    self.importCancelling = NO;
-    self.importLoadingToken += 1;
-    [self endImport];
-    [self reloadAlbums];
-
-    if (added.count > 0) {
-        [self.collectionView setContentOffset:CGPointMake(0, -self.collectionView.adjustedContentInset.top) animated:YES];
-    }
-
-    // 用户主动取消时只保留已经导入完成的项目，不再自动播放或弹失败提示。
-    if (cancelled) { return; }
-
-    if (failedCount > 0) {
-        NSString *message = [NSString stringWithFormat:
-                             @"%ld 个项目没能取到原片。\niCloud 里还没下载到本机的项目需要网络；相册里个别特殊格式也可能读不出来。",
-                             (long)failedCount];
-        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"有项目没导入成功"
-                                                                       message:message
-                                                                preferredStyle:UIAlertControllerStyleAlert];
-        [alert addAction:[UIAlertAction actionWithTitle:@"复制日志" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-            [UIPasteboard generalPasteboard].string = VPLogFullText();
-            VPLogLine(@"Log", @"导入失败弹窗里复制了日志");
-        }]];
-        [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-            [self processPendingOpenURLsIfNeeded];
-        }]];
-        [self presentViewController:alert animated:YES completion:nil];
-    } else if (added.count == 1) {
-        [self openItemAfterImport:added.firstObject];
-    }
-}
-
-- (void)cancelImportTapped {
-    if (!self.photoImporter || self.importCancelling) { return; }
-    self.importCancelling = YES;
-    self.importCancelButton.enabled = NO;
-    self.importTitleLabel.text = @"正在取消";
-    self.importDetailLabel.text = @"已经导入完成的项目会保留";
-    [self.photoImporter cancel];
-}
-
-- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
-    self.filePickerPresented = NO;
-    if (urls.count == 0) { return; }
-    [self handleImportURLs:urls move:NO];
-}
-
-- (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)controller {
-    self.filePickerPresented = NO;
-    [self processPendingOpenURLsIfNeeded];
-}
 
 - (void)setNavButtonsEnabled:(BOOL)enabled {
     for (UIBarButtonItem *item in self.navigationItem.rightBarButtonItems) {
@@ -859,8 +659,7 @@
 
 - (void)showImportPanelTitle:(NSString *)title
                       detail:(NSString *)detail
-                 determinate:(BOOL)determinate
-                 cancellable:(BOOL)cancellable {
+                 determinate:(BOOL)determinate {
     self.importOverlay.hidden = NO;
     self.importTitleLabel.text = title;
     self.importDetailLabel.text = detail;
@@ -873,10 +672,6 @@
         self.importSpinner.hidden = NO;
         [self.importSpinner startAnimating];
     }
-    self.importCancelButton.hidden = !cancellable;
-    self.importCancelButton.enabled = YES;
-    self.importCancelHeight.constant = cancellable ? 44 : 0;
-    self.importCancelSpacing.constant = cancellable ? 20 : 4;
     [self setNavButtonsEnabled:NO];
 }
 
@@ -885,8 +680,7 @@
     self.importInProgress = YES;
     [self showImportPanelTitle:@"正在导入"
                         detail:@"正在把文件复制进 App…"
-                   determinate:NO
-                   cancellable:NO];
+                   determinate:NO];
     return YES;
 }
 
@@ -909,7 +703,6 @@
     self.importInProgress = NO;
     self.importOverlay.hidden = YES;
     [self.importSpinner stopAnimating];
-    self.importCancelling = NO;
     [self setNavButtonsEnabled:YES];
 
     __weak typeof(self) weakSelf = self;

@@ -1,16 +1,17 @@
 #import "VPAlbumDetailViewController.h"
 #import "VPAlbum.h"
 #import "VPAlbumStore.h"
-#import "VPAlbumVideoPickerViewController.h"
 #import "VPLibrary.h"
 #import "VPVideoCell.h"
 #import "VPPlayerViewController.h"
 #import "VPDetailViewController.h"
 #import "VPImageViewController.h"
+#import "VPPhotoImporter.h"
 #import "VPTheme.h"
 #import "VPLog.h"
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
-@interface VPAlbumDetailViewController () <UITableViewDataSource, UITableViewDelegate>
+@interface VPAlbumDetailViewController () <UITableViewDataSource, UITableViewDelegate, UIDocumentPickerDelegate>
 @property (nonatomic, strong) VPAlbum *album;
 @property (nonatomic, strong) UITableView *tableView;
 @property (nonatomic, strong) UIView *emptyView;
@@ -20,6 +21,18 @@
 @property (nonatomic, strong) UIButton *emptyAction;
 @property (nonatomic, strong) NSLayoutConstraint *emptyActionHeight;
 @property (nonatomic, strong) NSArray<VPVideoItem *> *items;
+
+@property (nonatomic, strong) UIView *importOverlay;
+@property (nonatomic, strong) UIView *importCard;
+@property (nonatomic, strong) UILabel *importTitleLabel;
+@property (nonatomic, strong) UILabel *importDetailLabel;
+@property (nonatomic, strong) UIProgressView *importProgressView;
+@property (nonatomic, strong) UIActivityIndicatorView *importSpinner;
+@property (nonatomic, strong) UIButton *importCancelButton;
+@property (nonatomic, strong, nullable) VPPhotoImporter *photoImporter;
+@property (nonatomic) BOOL importBusy;
+@property (nonatomic) BOOL importCancelling;
+@property (nonatomic) NSInteger importLoadingToken;
 @end
 
 @implementation VPAlbumDetailViewController
@@ -51,6 +64,7 @@
     [self configureNavigationBar];
     [self buildTableView];
     [self buildEmptyView];
+    [self buildImportOverlay];
 
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(albumStoreChanged:)
@@ -68,6 +82,7 @@
 
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
+    [self.photoImporter cancel];
 }
 
 - (void)viewWillAppear:(BOOL)animated {
@@ -95,9 +110,10 @@
     if ([self.album.albumID isEqualToString:VPUnclassifiedAlbumID]) { return; }
     UIBarButtonItem *add = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"plus"]
                                                             style:UIBarButtonItemStylePlain
-                                                           target:self
-                                                           action:@selector(addVideosTapped)];
-    add.accessibilityLabel = @"添加项目";
+                                                           target:nil
+                                                           action:nil];
+    add.menu = [self importMenu];
+    add.accessibilityLabel = @"导入图片或视频";
     UIBarButtonItem *more = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"ellipsis.circle"]
                                                              style:UIBarButtonItemStylePlain
                                                             target:nil
@@ -166,13 +182,14 @@
 
     self.emptyAction = [UIButton buttonWithType:UIButtonTypeSystem];
     self.emptyAction.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.emptyAction setTitle:@"添加项目" forState:UIControlStateNormal];
+    [self.emptyAction setTitle:@"导入图片或视频" forState:UIControlStateNormal];
     self.emptyAction.titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
     [self.emptyAction setTitleColor:[UIColor blackColor] forState:UIControlStateNormal];
     self.emptyAction.backgroundColor = [UIColor whiteColor];
     self.emptyAction.layer.cornerRadius = 22;
     self.emptyAction.contentEdgeInsets = UIEdgeInsetsMake(11, 26, 11, 26);
-    [self.emptyAction addTarget:self action:@selector(addVideosTapped) forControlEvents:UIControlEventTouchUpInside];
+    self.emptyAction.menu = [self importMenu];
+    self.emptyAction.showsMenuAsPrimaryAction = YES;
 
     self.emptyActionHeight = [self.emptyAction.heightAnchor constraintEqualToConstant:44];
 
@@ -203,7 +220,186 @@
     ]];
 }
 
+#pragma mark - 导入浮层
+
+- (void)buildImportOverlay {
+    self.importOverlay = [[UIView alloc] init];
+    self.importOverlay.translatesAutoresizingMaskIntoConstraints = NO;
+    self.importOverlay.backgroundColor = [UIColor colorWithWhite:0 alpha:0.62];
+    self.importOverlay.hidden = YES;
+
+    self.importCard = [[UIView alloc] init];
+    self.importCard.translatesAutoresizingMaskIntoConstraints = NO;
+    self.importCard.backgroundColor = [VPTheme card];
+    self.importCard.layer.cornerRadius = 18;
+    self.importCard.layer.cornerCurve = kCACornerCurveContinuous;
+    self.importCard.layer.borderWidth = 0.5;
+    self.importCard.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.08].CGColor;
+
+    self.importTitleLabel = [[UILabel alloc] init];
+    self.importTitleLabel.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
+    self.importTitleLabel.textColor = [UIColor whiteColor];
+    self.importTitleLabel.textAlignment = NSTextAlignmentCenter;
+
+    self.importDetailLabel = [[UILabel alloc] init];
+    self.importDetailLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightRegular];
+    self.importDetailLabel.textColor = [VPTheme secondaryLabel];
+    self.importDetailLabel.textAlignment = NSTextAlignmentCenter;
+    self.importDetailLabel.numberOfLines = 2;
+    self.importDetailLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
+
+    UIView *progressBox = [[UIView alloc] init];
+    progressBox.translatesAutoresizingMaskIntoConstraints = NO;
+
+    self.importProgressView = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];
+    self.importProgressView.translatesAutoresizingMaskIntoConstraints = NO;
+    self.importProgressView.progressTintColor = [VPTheme accent];
+    self.importProgressView.trackTintColor = [UIColor colorWithWhite:1 alpha:0.16];
+    self.importProgressView.layer.cornerRadius = 2;
+    self.importProgressView.clipsToBounds = YES;
+
+    self.importSpinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
+    self.importSpinner.translatesAutoresizingMaskIntoConstraints = NO;
+    self.importSpinner.color = [VPTheme secondaryLabel];
+    self.importSpinner.hidesWhenStopped = NO;
+    self.importSpinner.hidden = YES;
+
+    self.importCancelButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    self.importCancelButton.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.importCancelButton setTitle:@"取消" forState:UIControlStateNormal];
+    self.importCancelButton.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
+    [self.importCancelButton setTitleColor:[VPTheme accent] forState:UIControlStateNormal];
+    [self.importCancelButton setTitleColor:[VPTheme tertiaryLabel] forState:UIControlStateDisabled];
+    [self.importCancelButton addTarget:self action:@selector(cancelImportTapped) forControlEvents:UIControlEventTouchUpInside];
+    self.importCancelButton.hidden = YES;
+
+    [progressBox addSubview:self.importProgressView];
+    [progressBox addSubview:self.importSpinner];
+
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[
+        self.importTitleLabel, self.importDetailLabel, progressBox, self.importCancelButton
+    ]];
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.alignment = UIStackViewAlignmentFill;
+    stack.spacing = 8;
+    [stack setCustomSpacing:12 afterView:self.importDetailLabel];
+    [stack setCustomSpacing:4 afterView:progressBox];
+
+    [self.importCard addSubview:stack];
+    [self.importOverlay addSubview:self.importCard];
+    [self.view addSubview:self.importOverlay];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [self.importOverlay.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [self.importOverlay.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [self.importOverlay.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+        [self.importOverlay.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+
+        [self.importCard.centerXAnchor constraintEqualToAnchor:self.importOverlay.centerXAnchor],
+        [self.importCard.centerYAnchor constraintEqualToAnchor:self.importOverlay.centerYAnchor],
+        [self.importCard.widthAnchor constraintEqualToConstant:300],
+        [self.importCard.widthAnchor constraintLessThanOrEqualToAnchor:self.view.widthAnchor constant:-48],
+
+        [stack.topAnchor constraintEqualToAnchor:self.importCard.topAnchor constant:22],
+        [stack.leadingAnchor constraintEqualToAnchor:self.importCard.leadingAnchor constant:20],
+        [stack.trailingAnchor constraintEqualToAnchor:self.importCard.trailingAnchor constant:-20],
+        [stack.bottomAnchor constraintEqualToAnchor:self.importCard.bottomAnchor constant:-22],
+
+        [progressBox.heightAnchor constraintEqualToConstant:20],
+        [self.importProgressView.leadingAnchor constraintEqualToAnchor:progressBox.leadingAnchor],
+        [self.importProgressView.trailingAnchor constraintEqualToAnchor:progressBox.trailingAnchor],
+        [self.importProgressView.centerYAnchor constraintEqualToAnchor:progressBox.centerYAnchor],
+        [self.importProgressView.heightAnchor constraintEqualToConstant:4],
+
+        [self.importSpinner.centerXAnchor constraintEqualToAnchor:progressBox.centerXAnchor],
+        [self.importSpinner.centerYAnchor constraintEqualToAnchor:progressBox.centerYAnchor],
+        [self.importSpinner.widthAnchor constraintEqualToConstant:20],
+        [self.importSpinner.heightAnchor constraintEqualToConstant:20],
+
+        [self.importCancelButton.heightAnchor constraintEqualToConstant:44]
+    ]];
+}
+
+- (void)showImportOverlayWithTitle:(NSString *)title
+                            detail:(NSString *)detail
+                       determinate:(BOOL)determinate
+                       cancellable:(BOOL)cancellable {
+    self.importOverlay.hidden = NO;
+    self.importTitleLabel.text = title;
+    self.importDetailLabel.text = detail;
+    self.importProgressView.hidden = !determinate;
+    if (determinate) {
+        [self.importProgressView setProgress:0 animated:NO];
+        [self.importSpinner stopAnimating];
+        self.importSpinner.hidden = YES;
+    } else {
+        self.importSpinner.hidden = NO;
+        [self.importSpinner startAnimating];
+    }
+    self.importCancelButton.hidden = !cancellable;
+    self.importCancelButton.enabled = YES;
+    for (UIBarButtonItem *item in self.navigationItem.rightBarButtonItems) {
+        item.enabled = NO;
+    }
+}
+
+- (void)hideImportOverlay {
+    self.importOverlay.hidden = YES;
+    [self.importSpinner stopAnimating];
+    for (UIBarButtonItem *item in self.navigationItem.rightBarButtonItems) {
+        item.enabled = YES;
+    }
+}
+
+- (void)updateImportProgressWithStage:(VPPhotoImportStage)stage
+                                index:(NSInteger)index
+                                total:(NSInteger)total
+                             fraction:(double)fraction
+                                 name:(NSString *)name {
+    if (self.importCancelling) { return; }
+    self.importLoadingToken += 1;
+    NSInteger token = self.importLoadingToken;
+    if (self.importOverlay.hidden) {
+        [self showImportOverlayWithTitle:@"正在导入" detail:@"" determinate:YES cancellable:YES];
+    }
+
+    self.importProgressView.hidden = NO;
+    self.importSpinner.hidden = YES;
+    [self.importSpinner stopAnimating];
+
+    NSInteger safeTotal = MAX(total, 1);
+    NSInteger position = MIN(index + 1, safeTotal);
+    NSString *counter = [NSString stringWithFormat:@"第 %ld/%ld 个", (long)position, (long)safeTotal];
+
+    if (stage == VPPhotoImportStageLoading) {
+        self.importDetailLabel.text = [NSString stringWithFormat:@"%@ · 正在读取原片", counter];
+        [self.importProgressView setProgress:(double)index / (double)safeTotal animated:YES];
+        __weak typeof(self) weakSelf = self;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self || self.importCancelling || self.importOverlay.hidden) { return; }
+            if (self.importLoadingToken != token) { return; }
+            self.importDetailLabel.text = [NSString stringWithFormat:@"%@ · 正在从 iCloud 下载，请稍候", counter];
+        });
+    } else {
+        NSString *displayName = name.length > 0 ? name : @"项目";
+        self.importDetailLabel.text = [NSString stringWithFormat:@"%@ · %@", counter, displayName];
+        [self.importProgressView setProgress:MIN(MAX(fraction, 0), 1) animated:YES];
+    }
+}
+
+- (void)cancelImportTapped {
+    if (!self.photoImporter || self.importCancelling) { return; }
+    self.importCancelling = YES;
+    self.importCancelButton.enabled = NO;
+    self.importTitleLabel.text = @"正在取消";
+    self.importDetailLabel.text = @"已经导入完成的项目会保留";
+    [self.photoImporter cancel];
+}
+
 #pragma mark - 数据
+
 
 - (NSArray<NSString *> *)allMediaKeys {
     NSMutableArray<NSString *> *keys = [NSMutableArray array];
@@ -259,7 +455,7 @@
     } else {
         self.emptyIcon.image = [UIImage systemImageNamed:@"rectangle.stack"];
         self.emptyTitle.text = @"这个相册还是空的";
-        self.emptyDetail.text = @"点右上角 + 或下方按钮，把视频或图片放进来。";
+        self.emptyDetail.text = @"点右上角 + 或下方按钮，从系统相册或文件导入视频和图片。";
         self.emptyActionHeight.constant = 44;
         self.emptyAction.hidden = NO;
     }
@@ -285,17 +481,132 @@
 
 #pragma mark - 操作
 
-- (void)addVideosTapped {
-    if ([self.album.albumID isEqualToString:VPUnclassifiedAlbumID]) { return; }
-    VPAlbumVideoPickerViewController *picker = [[VPAlbumVideoPickerViewController alloc] initWithAlbumID:self.album.albumID];
+- (UIMenu *)importMenu {
     __weak typeof(self) weakSelf = self;
-    picker.completion = ^{
-        [weakSelf reloadAlbumItems];
+    UIAction *photos = [UIAction actionWithTitle:@"导入相册"
+                                          image:[UIImage systemImageNamed:@"photo.on.rectangle"]
+                                     identifier:nil
+                                        handler:^(UIAction *action) {
+        [weakSelf importFromPhotos];
+    }];
+    UIAction *files = [UIAction actionWithTitle:@"导入文件"
+                                         image:[UIImage systemImageNamed:@"folder"]
+                                    identifier:nil
+                                       handler:^(UIAction *action) {
+        [weakSelf importFromFiles];
+    }];
+    return [UIMenu menuWithTitle:@"" children:@[photos, files]];
+}
+
+- (void)importFromPhotos {
+    if (self.importBusy) { return; }
+    self.importBusy = YES;
+    VPPhotoImporter *importer = [[VPPhotoImporter alloc] init];
+    self.photoImporter = importer;
+
+    __weak typeof(self) weakSelf = self;
+    importer.progressHandler = ^(VPPhotoImportStage stage, NSInteger index, NSInteger total, double fraction, NSString *name) {
+        [weakSelf updateImportProgressWithStage:stage index:index total:total fraction:fraction name:name];
     };
-    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:picker];
-    nav.modalPresentationStyle = UIModalPresentationFullScreen;
-    nav.navigationBar.barStyle = UIBarStyleBlack;
-    [self presentViewController:nav animated:YES completion:nil];
+    importer.completionHandler = ^(NSArray<VPVideoItem *> *added, NSInteger failedCount, BOOL cancelled) {
+        [weakSelf finishPhotoImportWithItems:added failedCount:failedCount cancelled:cancelled];
+    };
+    [importer presentPickerFrom:self];
+}
+
+- (void)importFromFiles {
+    if (self.importBusy) { return; }
+    self.importBusy = YES;
+
+    NSMutableArray<UTType *> *types = [NSMutableArray arrayWithObjects:UTTypeMovie, UTTypeVideo, UTTypeJPEG, UTTypePNG, UTTypeHEIC, nil];
+    for (NSString *identifier in @[@"com.videolan.mkv", @"org.webmproject.webm",
+                                   @"public.avi", @"public.mpeg", @"public.mpeg-2-transport-stream"]) {
+        UTType *type = [UTType typeWithIdentifier:identifier];
+        if (type && ![types containsObject:type]) { [types addObject:type]; }
+    }
+    UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
+                                              initForOpeningContentTypes:types
+                                              asCopy:YES];
+    picker.delegate = self;
+    picker.allowsMultipleSelection = YES;
+    [self presentViewController:picker animated:YES completion:nil];
+}
+
+- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    if (urls.count == 0) {
+        self.importBusy = NO;
+        return;
+    }
+    [self showImportOverlayWithTitle:@"正在导入"
+                              detail:@"正在把文件复制进相册…"
+                         determinate:NO
+                         cancellable:NO];
+    __weak typeof(self) weakSelf = self;
+    [[VPLibrary shared] importURLs:urls moveFile:NO completion:^(NSArray<VPVideoItem *> *added) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) { return; }
+        [self hideImportOverlay];
+        self.importBusy = NO;
+        if (added.count == 0) {
+            [self presentImportRejectedAlert];
+            return;
+        }
+        [self addImportedItemsToAlbum:added failedCount:0 cancelled:NO];
+    }];
+}
+
+- (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)controller {
+    self.importBusy = NO;
+}
+
+- (void)finishPhotoImportWithItems:(NSArray<VPVideoItem *> *)added
+                       failedCount:(NSInteger)failedCount
+                         cancelled:(BOOL)cancelled {
+    self.photoImporter = nil;
+    self.importBusy = NO;
+    self.importCancelling = NO;
+    [self hideImportOverlay];
+    [self addImportedItemsToAlbum:added failedCount:failedCount cancelled:cancelled];
+}
+
+- (void)addImportedItemsToAlbum:(NSArray<VPVideoItem *> *)added
+                    failedCount:(NSInteger)failedCount
+                      cancelled:(BOOL)cancelled {
+    if (added.count > 0) {
+        NSMutableArray<NSString *> *keys = [NSMutableArray array];
+        for (VPVideoItem *item in added) {
+            [keys addObject:item.url.lastPathComponent];
+        }
+        NSString *errorText = nil;
+        BOOL ok = [[VPAlbumStore shared] addVideoKeys:keys
+                                            toAlbumID:self.album.albumID
+                                            errorText:&errorText];
+        [self reloadAlbumItems];
+        if (!ok) {
+            [self presentAlbumOperationError:@"导入完成，但加入相册失败"
+                                     message:errorText ?: @"文件已经导入媒体库，可回到首页的「未分类」查看。"];
+            return;
+        }
+    }
+
+    if (cancelled) { return; }
+    if (failedCount > 0) {
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"有项目没导入成功"
+                                                                       message:[NSString stringWithFormat:
+                                                                                @"%ld 个项目没能取到原片。iCloud 里还没下载到本机的项目需要网络；个别特殊格式也可能读不出来。",
+                                                                                (long)failedCount]
+                                                                preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
+        [self presentViewController:alert animated:YES completion:nil];
+    }
+}
+
+- (void)presentImportRejectedAlert {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"没有可导入的项目"
+                                                                   message:@"所选文件不是支持的格式，或文件读取失败。支持视频（MP4、MOV、MKV、WebM、AVI 等）和图片（JPG、PNG、HEIC）。"
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 - (void)renameAlbumTapped {
