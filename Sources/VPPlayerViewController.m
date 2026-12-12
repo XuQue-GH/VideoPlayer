@@ -93,12 +93,14 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 @property (nonatomic) VPLoopMode loopMode;
 @property (nonatomic) UIInterfaceOrientationMask orientationMask;
 @property (nonatomic) UIInterfaceOrientation lastKnownInterfaceOrientation;
+@property (nonatomic) BOOL pendingCloseAfterOrientation;
 
 - (void)updateTimeLabelsForCurrentTime:(double)current duration:(double)duration;
 - (void)flashImageNamed:(NSString *)name text:(NSString *)text;
 - (void)castTapped;
 - (void)applyOrientationIcon;
 - (void)orientationTapped;
+- (void)dismissForPendingCloseIfNeeded;
 - (void)updateOrientationButton;
 - (void)updateOrientationButtonForLandscape:(BOOL)landscape;
 - (void)applyOrientationMask:(UIInterfaceOrientationMask)mask;
@@ -174,6 +176,10 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     [coordinator animateAlongsideTransition:nil completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {
         [weakSelf updateOrientationButton];
         [weakSelf.engine applyFitMode];
+        if (weakSelf.pendingCloseAfterOrientation &&
+            !UIInterfaceOrientationIsLandscape([weakSelf currentInterfaceOrientation])) {
+            [weakSelf dismissForPendingCloseIfNeeded];
+        }
     }];
 }
 
@@ -962,7 +968,43 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 #pragma mark - 播放控制动作
 
 - (void)closeTapped {
+    if (self.pendingCloseAfterOrientation) { return; }
     VPLogLine(@"PlayerUI", @"点关闭");
+
+    // 横屏退出时先把方向复位为竖屏。否则播放页被移除后，
+    // 下面的视频库会留在一个横向窗口里，出现整体被旋转 90° 的错位。
+    if (UIInterfaceOrientationIsLandscape([self currentInterfaceOrientation])) {
+        self.pendingCloseAfterOrientation = YES;
+        self.orientationMask = UIInterfaceOrientationMaskPortrait;
+        [self setNeedsUpdateOfSupportedInterfaceOrientations];
+
+        UIWindowScene *scene = [self activeWindowScene];
+        if (scene) {
+            UIWindowSceneGeometryPreferencesIOS *preferences =
+                [[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:UIInterfaceOrientationMaskPortrait];
+            __weak typeof(self) weakSelf = self;
+            [scene requestGeometryUpdateWithPreferences:preferences errorHandler:^(NSError *error) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    VPLogLine(@"PlayerUI", @"退出前转竖屏失败：%@", error.localizedDescription ?: @"未知错误");
+                    [weakSelf dismissForPendingCloseIfNeeded];
+                });
+            }];
+        }
+
+        // 旋转回调缺失时兜底，避免用户卡在播放页。
+        __weak typeof(self) weakSelf = self;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [weakSelf dismissForPendingCloseIfNeeded];
+        });
+        return;
+    }
+
+    [self dismissViewControllerAnimated:YES completion:nil];
+}
+
+- (void)dismissForPendingCloseIfNeeded {
+    if (!self.pendingCloseAfterOrientation) { return; }
+    self.pendingCloseAfterOrientation = NO;
     [self dismissViewControllerAnimated:YES completion:nil];
 }
 

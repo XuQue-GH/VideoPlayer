@@ -4,6 +4,20 @@
 #import "VPTheme.h"
 #import "VPLog.h"
 
+/// 视频库只支持竖屏；播放页是独立的模态控制器，自己按横竖屏按钮切换方向。
+/// 导航控制器默认可能把方向询问吞成 All，这里显式转发给当前页面。
+@interface VPNavigationController : UINavigationController
+@end
+
+@implementation VPNavigationController
+
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations {
+    UIViewController *top = self.topViewController;
+    return top ? [top supportedInterfaceOrientations] : UIInterfaceOrientationMaskPortrait;
+}
+
+@end
+
 @implementation VPAppDelegate
 
 + (NSMutableArray<NSURL *> *)pendingOpenURLs {
@@ -24,7 +38,7 @@
     self.window.backgroundColor = [UIColor blackColor];
 
     VPLibraryViewController *library = [[VPLibraryViewController alloc] initWithNibName:nil bundle:nil];
-    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:library];
+    UINavigationController *nav = [[VPNavigationController alloc] initWithRootViewController:library];
     nav.navigationBar.prefersLargeTitles = YES;
     nav.navigationBar.tintColor = [VPTheme accent];
     nav.view.backgroundColor = [VPTheme background];
