@@ -571,7 +571,7 @@ typedef NS_ENUM(NSInteger, VPLibraryMode) {
 }
 
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
-    return self.mode == VPLibraryModeAlbums ? 76 : 91;
+    return self.mode == VPLibraryModeAlbums ? 88 : 91;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {

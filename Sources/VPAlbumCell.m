@@ -51,7 +51,7 @@
             [_coverView.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:16],
             [_coverView.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor],
             [_coverView.widthAnchor constraintEqualToConstant:72],
-            [_coverView.heightAnchor constraintEqualToConstant:48],
+            [_coverView.heightAnchor constraintEqualToConstant:72],
 
             [_coverIcon.centerXAnchor constraintEqualToAnchor:_coverView.centerXAnchor],
             [_coverIcon.centerYAnchor constraintEqualToAnchor:_coverView.centerYAnchor],
