@@ -862,7 +862,6 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
             double delta = (translation.x / MAX(size.width, 1)) * range * kVPSeekDragSensitivity;
             double target = MIN(MAX(0, self.dragStartTime + delta), duration);
             self.dragTargetTime = target;
-            [self updateTimeLabelsForCurrentTime:target duration:duration];
             [self showHUDIcon:@"arrow.left.and.right"
                          text:[NSString stringWithFormat:@"%@  %@", VPElapsedClock(target), VPSignedClock(delta)]];
             [self.preview requestPreviewAtTime:target completion:^(UIImage *image) {
@@ -891,12 +890,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     self.dragTargetTime = target;
     self.dragAxis = VPDragAxisHorizontal;
     [self cancelHide];
-    if (began) {
-        // 底部时间码表示当前播放位置，拖动进度条期间保持不变；
-        // 目标时间只显示在气泡和预览小窗里，松手后再跳到目标。
-        [self updateTimeLabelsForCurrentTime:self.engine.currentTime duration:duration];
-    }
-    // 只更新时间，保留上一帧画面，避免拖动过程中小窗反复闪黑
+    // 底部时间码始终由实际播放时间刷新，这里只更新气泡和预览的目标时间。
     [self.scrubBar updatePreviewTimeText:VPElapsedClock(target)];
     if (began) { [self.scrubBar updatePreviewImage:nil timeText:VPElapsedClock(target)]; }
     __weak typeof(self) weakSelf = self;
@@ -910,7 +904,6 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     self.dragAxis = VPDragAxisNone;
     if (duration <= 0) { return; }
     double target = MIN(MAX(ratio * duration, 0), duration);
-    [self updateTimeLabelsForCurrentTime:target duration:duration];
     [self.engine seekTo:target];
     [self showControlsTemporarily];
 }
@@ -1154,16 +1147,18 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 }
 
 - (void)engineTimeChanged {
-    // 拖动进度时，两个时间标签和进度条都只认手指位置；
-    // 这里如果继续按播放时间刷新，就会和拖动逻辑抢着改，数字来回跳。
-    if (self.dragAxis == VPDragAxisHorizontal) { return; }
-
     double duration = self.engine.duration > 0 ? self.engine.duration : self.item.duration;
     double current = self.engine.currentTime;
-    [self updateTimeLabelsForCurrentTime:current duration:duration];
-    self.scrubBar.progress = duration > 0 ? MIN(MAX(current / duration, 0), 1) : 0;
-    self.scrubBar.scrubEnabled = duration > 0;
 
+    // 时间码永远跟实际播放时间走；拖动时也只让气泡/预览显示目标时间，
+    // 不用目标时间去改底部两个标签。
+    [self updateTimeLabelsForCurrentTime:current duration:duration];
+
+    // 进度条本身在拖动时归手指控制，避免计时器把它拉回当前播放位置。
+    if (self.dragAxis != VPDragAxisHorizontal) {
+        self.scrubBar.progress = duration > 0 ? MIN(MAX(current / duration, 0), 1) : 0;
+        self.scrubBar.scrubEnabled = duration > 0;
+    }
 }
 
 - (void)engineDidEnd {
