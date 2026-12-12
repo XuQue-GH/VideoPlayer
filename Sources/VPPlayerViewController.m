@@ -46,6 +46,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 @property (nonatomic, strong) VPPlayerEngine *engine;
 @property (nonatomic, strong) VPPreviewGenerator *preview;
 @property (nonatomic, strong) UIView *surface;
+@property (nonatomic, strong) UIImageView *posterImageView;
 @property (nonatomic, strong) UIView *gestureLayer;
 
 @property (nonatomic, strong) UIView *topScrimView;
@@ -80,7 +81,6 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 @property (nonatomic) BOOL controlsVisible;
 @property (nonatomic) BOOL locked;
 @property (nonatomic) BOOL didPrefetchFrames;
-@property (nonatomic) BOOL didStartPlayback;
 
 // 拖动状态
 @property (nonatomic) VPDragAxis dragAxis;
@@ -145,11 +145,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
-    if (!self.didStartPlayback) {
-        self.didStartPlayback = YES;
-        [self startEnginePlayback];
-        [self scheduleHide];
-    }
+    // 从主页进入时不自动播放：先显示缩略图占位，等用户点播放按钮。
     [self setNeedsStatusBarAppearanceUpdate];
 }
 
@@ -208,6 +204,21 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
         [self.surface.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
         [self.surface.topAnchor constraintEqualToAnchor:self.view.topAnchor],
         [self.surface.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor]
+    ]];
+
+    // 未点击播放前盖在画面上，显示库里已有的缩略图，避免开屏就是纯黑。
+    self.posterImageView = [[UIImageView alloc] init];
+    self.posterImageView.translatesAutoresizingMaskIntoConstraints = NO;
+    self.posterImageView.backgroundColor = [UIColor blackColor];
+    self.posterImageView.contentMode = UIViewContentModeScaleAspectFit;
+    self.posterImageView.userInteractionEnabled = NO;
+    self.posterImageView.hidden = YES;
+    [self.view addSubview:self.posterImageView];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.posterImageView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [self.posterImageView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [self.posterImageView.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+        [self.posterImageView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor]
     ]];
 
     self.gestureLayer = [[UIView alloc] init];
@@ -936,6 +947,12 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 - (void)playTapped {
     VPLogLine(@"PlayerUI", @"点播放/暂停，当前状态 %ld", (long)self.engine.status);
     [self.preview noteUserInteraction];
+    if (self.engine.status == VPPlayerStatusIdle) {
+        // 从主页打开时引擎还没启动，第一次点播放才开始装载播放。
+        [self startEnginePlayback];
+        [self showControlsTemporarily];
+        return;
+    }
     [self.engine togglePlay];
     [self showControlsTemporarily];
 }
@@ -1063,7 +1080,6 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 
     self.item = self.items[self.index];
     self.didPrefetchFrames = NO;
-    self.didStartPlayback = YES;
     self.titleLabel.text = self.item.name;
 
     self.engine = [self makeEngineForItem:self.item];
@@ -1093,6 +1109,9 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     VPLogSetContext([NSString stringWithFormat:@"播放 %@ %.0f/%.0f 秒",
                      self.item.name, self.engine.currentTime, self.engine.duration]);
     VPPlayerStatus status = self.engine.status;
+    if (status == VPPlayerStatusPlaying || status == VPPlayerStatusEnded) {
+        self.posterImageView.hidden = YES;
+    }
     self.endedOverlay.hidden = !(status == VPPlayerStatusEnded && self.loopMode == VPLoopModeOff);
     self.failedOverlay.hidden = (status != VPPlayerStatusFailed);
     [self updateLoadingIndicator];
@@ -1116,10 +1135,19 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 /// 拿到后同步给预览：竖屏视频显示竖屏小窗，VLC 取帧也需要时长算位置。
 - (void)loadPreviewPlaceholder {
     self.preview.hostView = self.view;
+    self.posterImageView.image = nil;
+    self.posterImageView.hidden = YES;
     __weak typeof(self) weakSelf = self;
     VPVideoItem *item = self.item;
     [[VPLibrary shared] thumbnailForItem:item completion:^(UIImage *image) {
-        if (image && weakSelf.item == item) { weakSelf.scrubBar.placeholderImage = image; }
+        if (image && weakSelf.item == item) {
+            weakSelf.scrubBar.placeholderImage = image;
+            VPPlayerStatus status = weakSelf.engine.status;
+            if (status == VPPlayerStatusIdle || status == VPPlayerStatusOpening) {
+                weakSelf.posterImageView.image = image;
+                weakSelf.posterImageView.hidden = NO;
+            }
+        }
     }];
 }
 
