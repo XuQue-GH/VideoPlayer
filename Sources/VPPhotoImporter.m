@@ -148,7 +148,13 @@ static NSString *VPImportTimestamp(void);
     }];
 
     self.currentLoad = load;
-    dispatch_semaphore_wait(semaphore, DISPATCH_TIME_FOREVER);
+    // 取消时不能一直等 provider 回调：iCloud 原片或系统相册服务有时不会在
+    // NSProgress cancel 后立刻回调。这里每 0.1 秒检查一次取消标记，确保
+    // 用户点「取消」后导入面板能结束，而不是永远停在「正在取消」。
+    while (dispatch_semaphore_wait(semaphore,
+                                   dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.1 * NSEC_PER_SEC))) != 0) {
+        if (self.cancelled) { break; }
+    }
     self.currentLoad = nil;
     return destination;
 }

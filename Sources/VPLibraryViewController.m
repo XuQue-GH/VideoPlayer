@@ -33,6 +33,9 @@
 @property (nonatomic) BOOL importCancelling;
 @property (nonatomic) NSInteger importLoadingToken;
 @property (nonatomic) BOOL didShowAlbumRecoveryAlert;
+@property (nonatomic) BOOL importInProgress;
+@property (nonatomic) BOOL filePickerPresented;
+@property (nonatomic) BOOL pendingImportRetryScheduled;
 @end
 
 @implementation VPLibraryViewController
@@ -71,14 +74,8 @@
 
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
-    NSMutableArray<NSURL *> *pending = [VPAppDelegate pendingOpenURLs];
-    if (pending.count > 0) {
-        NSArray<NSURL *> *urls = [pending copy];
-        [pending removeAllObjects];
-        [self handleImportURLs:urls move:YES];
-    } else {
-        [self presentAlbumRecoveryIfNeeded];
-    }
+    [self processPendingOpenURLsIfNeeded];
+    [self presentAlbumRecoveryIfNeeded];
 }
 
 - (void)viewWillAppear:(BOOL)animated {
@@ -417,6 +414,98 @@
     [self.navigationController pushViewController:detail animated:YES];
 }
 
+- (UIContextMenuConfiguration *)collectionView:(UICollectionView *)collectionView contextMenuConfigurationForItemAtIndexPath:(NSIndexPath *)indexPath point:(CGPoint)point {
+    if (indexPath.item >= self.displayAlbums.count) { return nil; }
+    VPAlbum *album = self.displayAlbums[indexPath.item];
+    if ([album.albumID isEqualToString:VPUnclassifiedAlbumID]) { return nil; }
+
+    __weak typeof(self) weakSelf = self;
+    return [UIContextMenuConfiguration configurationWithIdentifier:nil previewProvider:nil actionProvider:^UIMenu *(NSArray<UIMenuElement *> *suggestedActions) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) { return nil; }
+
+        UIAction *rename = [UIAction actionWithTitle:@"重命名相册"
+                                               image:[UIImage systemImageNamed:@"pencil"]
+                                          identifier:nil
+                                             handler:^(UIAction *action) {
+            [self presentRenameAlbum:album];
+        }];
+        UIAction *delete = [UIAction actionWithTitle:@"删除相册"
+                                               image:[UIImage systemImageNamed:@"trash"]
+                                          identifier:nil
+                                             handler:^(UIAction *action) {
+            [self confirmDeleteAlbum:album];
+        }];
+        delete.attributes = UIMenuElementAttributesDestructive;
+        return [UIMenu menuWithTitle:album.name children:@[rename, delete]];
+    }];
+}
+
+- (void)presentRenameAlbum:(VPAlbum *)album {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"重命名相册"
+                                                                   message:@"只改相册名称，视频文件不会移动。"
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField *textField) {
+        textField.text = album.name;
+        textField.clearButtonMode = UITextFieldViewModeWhileEditing;
+        textField.autocapitalizationType = UITextAutocapitalizationTypeNone;
+        textField.autocorrectionType = UITextAutocorrectionTypeNo;
+        textField.returnKeyType = UIReturnKeyDone;
+    }];
+    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    __weak typeof(self) weakSelf = self;
+    [alert addAction:[UIAlertAction actionWithTitle:@"保存" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) { return; }
+        NSString *text = alert.textFields.firstObject.text ?: @"";
+        NSString *errorText = nil;
+        BOOL ok = [[VPAlbumStore shared] renameAlbumWithID:album.albumID
+                                                    toName:text
+                                                 errorText:&errorText];
+        if (!ok) {
+            [self presentAlbumOperationError:@"没法重命名相册" message:errorText ?: @"请稍后再试。"];
+            return;
+        }
+        [self reloadAlbums];
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)confirmDeleteAlbum:(VPAlbum *)album {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"删除相册？"
+                                                                   message:[NSString stringWithFormat:
+                                                                            @"「%@」会被删除，里面的视频不会被删除；没有归入其他相册的视频会回到「未分类」。",
+                                                                            album.name]
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    __weak typeof(self) weakSelf = self;
+    [alert addAction:[UIAlertAction actionWithTitle:@"删除相册" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) { return; }
+        NSString *errorText = nil;
+        BOOL ok = [[VPAlbumStore shared] deleteAlbumWithID:album.albumID errorText:&errorText];
+        if (!ok) {
+            [self presentAlbumOperationError:@"没法删除相册" message:errorText ?: @"请稍后再试。"];
+            return;
+        }
+        [self reloadAlbums];
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)presentAlbumOperationError:(NSString *)title message:(NSString *)message {
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) { return; }
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:title
+                                                                       message:message
+                                                                preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
+        [self presentViewController:alert animated:YES completion:nil];
+    });
+}
+
 - (void)buildImportOverlay {
     self.importOverlay = [[UIView alloc] init];
     self.importOverlay.translatesAutoresizingMaskIntoConstraints = NO;
@@ -560,7 +649,42 @@
     return [UIMenu menuWithTitle:@"" children:@[photos, files, album]];
 }
 
+- (BOOL)importIsBusy {
+    return self.importInProgress || self.photoImporter != nil || self.filePickerPresented;
+}
+
+/// 外部文件可能在任意页面被打开；等当前导入/播放/选择器结束后再消费，
+/// 不丢掉用户刚用「文件」或隔空投送发进来的视频。
+- (void)processPendingOpenURLsIfNeeded {
+    NSMutableArray<NSURL *> *pending = [VPAppDelegate pendingOpenURLs];
+    if ([self importIsBusy] || self.presentedViewController) {
+        if (pending.count > 0) { [self schedulePendingOpenURLsRetry]; }
+        return;
+    }
+    if (pending.count == 0) { return; }
+    NSArray<NSURL *> *urls = [pending copy];
+    [pending removeAllObjects];
+    [self handleImportURLs:urls move:YES];
+}
+
+- (void)schedulePendingOpenURLsRetry {
+    if (self.pendingImportRetryScheduled) { return; }
+    if ([VPAppDelegate pendingOpenURLs].count == 0) { return; }
+    self.pendingImportRetryScheduled = YES;
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) { return; }
+        self.pendingImportRetryScheduled = NO;
+        [self processPendingOpenURLsIfNeeded];
+    });
+}
+
 - (void)importFromFiles {
+    if ([self importIsBusy]) {
+        [self showImportBusyAlertIfNeeded];
+        return;
+    }
     NSMutableArray<UTType *> *types = [NSMutableArray arrayWithObjects:UTTypeMovie, UTTypeVideo, nil];
     // Info.plist 里声明了 MKV/WebM 的导入类型；这里显式补上，避免不同系统的
     // UTType 数据库对自定义扩展名识别不一致。
@@ -574,11 +698,15 @@
                                               asCopy:YES];
     picker.delegate = self;
     picker.allowsMultipleSelection = YES;
+    self.filePickerPresented = YES;
     [self presentViewController:picker animated:YES completion:nil];
 }
 
 - (void)importFromPhotos {
-    if (self.photoImporter) { return; }
+    if ([self importIsBusy]) {
+        [self showImportBusyAlertIfNeeded];
+        return;
+    }
 
     VPPhotoImporter *importer = [[VPPhotoImporter alloc] init];
     self.photoImporter = importer;
@@ -591,6 +719,15 @@
         [weakSelf finishPhotoImportWithItems:added failedCount:failedCount cancelled:cancelled];
     };
     [importer presentPickerFrom:self];
+}
+
+- (void)showImportBusyAlertIfNeeded {
+    if (self.presentedViewController || self.importInProgress) { return; }
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"正在导入"
+                                                                   message:@"等这次导入完成后再试。"
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 - (void)updatePhotoImportStage:(VPPhotoImportStage)stage
@@ -644,6 +781,9 @@
         [self.collectionView setContentOffset:CGPointMake(0, -self.collectionView.adjustedContentInset.top) animated:YES];
     }
 
+    // 用户主动取消时只保留已经导入完成的视频，不再自动播放或弹失败提示。
+    if (cancelled) { return; }
+
     if (failedCount > 0) {
         NSString *message = [NSString stringWithFormat:
                              @"%ld 个视频没能取到原片。\niCloud 里还没下载到本机的视频需要网络；相册里个别特殊格式也可能读不出来。",
@@ -655,7 +795,9 @@
             [UIPasteboard generalPasteboard].string = VPLogFullText();
             VPLogLine(@"Log", @"导入失败弹窗里复制了日志");
         }]];
-        [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
+        [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            [self processPendingOpenURLsIfNeeded];
+        }]];
         [self presentViewController:alert animated:YES completion:nil];
     } else if (added.count == 1) {
         [self playItem:added.firstObject];
@@ -672,19 +814,14 @@
 }
 
 - (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    self.filePickerPresented = NO;
     if (urls.count == 0) { return; }
-    [self beginImport];
-    __weak typeof(self) weakSelf = self;
-    [[VPLibrary shared] importURLs:urls moveFile:NO completion:^(NSArray<VPVideoItem *> *added) {
-        __strong typeof(weakSelf) self = weakSelf;
-        [self endImport];
-        [self reloadAlbums];
-        if (added.count > 0) {
-            [self playItem:added.firstObject];
-        } else {
-            [self presentImportRejectedAlert];
-        }
-    }];
+    [self handleImportURLs:urls move:NO];
+}
+
+- (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)controller {
+    self.filePickerPresented = NO;
+    [self processPendingOpenURLsIfNeeded];
 }
 
 - (void)setNavButtonsEnabled:(BOOL)enabled {
@@ -716,24 +853,33 @@
     [self setNavButtonsEnabled:NO];
 }
 
-- (void)beginImport {
+- (BOOL)beginImport {
+    if (self.importInProgress) { return NO; }
+    self.importInProgress = YES;
     [self showImportPanelTitle:@"正在导入"
                         detail:@"正在把文件复制进 App…"
                    determinate:NO
                    cancellable:NO];
+    return YES;
 }
 
 - (void)presentImportRejectedAlert {
+    __weak typeof(self) weakSelf = self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) { return; }
         UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"没有可导入的视频"
                                                                        message:@"所选文件不是支持的视频格式，或文件读取失败。支持 MP4、MOV、MKV、WebM、AVI 等常见视频格式。"
                                                                 preferredStyle:UIAlertControllerStyleAlert];
-        [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
+        [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            [self processPendingOpenURLsIfNeeded];
+        }]];
         [self presentViewController:alert animated:YES completion:nil];
     });
 }
 
 - (void)endImport {
+    self.importInProgress = NO;
     self.importOverlay.hidden = YES;
     [self.importSpinner stopAnimating];
     self.importCancelling = NO;
@@ -741,6 +887,9 @@
 
     __weak typeof(self) weakSelf = self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [weakSelf processPendingOpenURLsIfNeeded];
+    });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         [weakSelf presentAlbumRecoveryIfNeeded];
     });
 }
@@ -748,15 +897,25 @@
 - (void)handleImportNotification:(NSNotification *)note {
     NSArray<NSURL *> *urls = note.object;
     if (urls.count == 0) { return; }
+    // 导入、播放或选择器进行中：URL 继续留在 pendingOpenURLs，等当前界面收尾。
+    if ([self importIsBusy] || self.presentedViewController) {
+        [self schedulePendingOpenURLsRetry];
+        return;
+    }
     [[VPAppDelegate pendingOpenURLs] removeObjectsInArray:urls];
     [self handleImportURLs:urls move:YES];
 }
 
 - (void)handleImportURLs:(NSArray<NSURL *> *)urls move:(BOOL)move {
-    [self beginImport];
+    if (urls.count == 0) { return; }
+    if (![self beginImport]) {
+        if (move) { [[VPAppDelegate pendingOpenURLs] addObjectsFromArray:urls]; }
+        return;
+    }
     __weak typeof(self) weakSelf = self;
     [[VPLibrary shared] importURLs:urls moveFile:move completion:^(NSArray<VPVideoItem *> *added) {
         __strong typeof(weakSelf) self = weakSelf;
+        if (!self) { return; }
         [self endImport];
         [self reloadAlbums];
         if (added.count > 0) {

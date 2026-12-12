@@ -30,6 +30,11 @@
     return self;
 }
 
+- (void)updateName:(NSString *)name {
+    if (name.length == 0) { return; }
+    _name = [name copy];
+}
+
 - (NSDictionary *)dictionaryRepresentation {
     return @{
         @"id": self.albumID,

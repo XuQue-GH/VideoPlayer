@@ -93,7 +93,27 @@
                                                            target:self
                                                            action:@selector(addVideosTapped)];
     add.accessibilityLabel = @"添加视频";
-    self.navigationItem.rightBarButtonItem = add;
+    UIBarButtonItem *more = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"ellipsis.circle"]
+                                                             style:UIBarButtonItemStylePlain
+                                                            target:nil
+                                                            action:nil];
+    more.accessibilityLabel = @"相册操作";
+    __weak typeof(self) weakSelf = self;
+    UIAction *rename = [UIAction actionWithTitle:@"重命名相册"
+                                           image:[UIImage systemImageNamed:@"pencil"]
+                                      identifier:nil
+                                         handler:^(UIAction *action) {
+        [weakSelf renameAlbumTapped];
+    }];
+    UIAction *delete = [UIAction actionWithTitle:@"删除相册"
+                                           image:[UIImage systemImageNamed:@"trash"]
+                                      identifier:nil
+                                         handler:^(UIAction *action) {
+        [weakSelf deleteAlbumTapped];
+    }];
+    delete.attributes = UIMenuElementAttributesDestructive;
+    more.menu = [UIMenu menuWithTitle:@"" children:@[rename, delete]];
+    self.navigationItem.rightBarButtonItems = @[add, more];
 }
 
 - (void)buildTableView {
@@ -213,6 +233,7 @@
         }
     }
     self.items = items;
+    self.title = self.album.name;
     [self.tableView reloadData];
     [self updateEmptyState];
 }
@@ -260,6 +281,74 @@
     nav.modalPresentationStyle = UIModalPresentationFullScreen;
     nav.navigationBar.barStyle = UIBarStyleBlack;
     [self presentViewController:nav animated:YES completion:nil];
+}
+
+- (void)renameAlbumTapped {
+    if ([self.album.albumID isEqualToString:VPUnclassifiedAlbumID]) { return; }
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"重命名相册"
+                                                                   message:@"只改相册名称，视频文件不会移动。"
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField *textField) {
+        textField.text = self.album.name;
+        textField.clearButtonMode = UITextFieldViewModeWhileEditing;
+        textField.autocapitalizationType = UITextAutocapitalizationTypeNone;
+        textField.autocorrectionType = UITextAutocorrectionTypeNo;
+        textField.returnKeyType = UIReturnKeyDone;
+    }];
+    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    __weak typeof(self) weakSelf = self;
+    [alert addAction:[UIAlertAction actionWithTitle:@"保存" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) { return; }
+        NSString *text = alert.textFields.firstObject.text ?: @"";
+        NSString *errorText = nil;
+        BOOL ok = [[VPAlbumStore shared] renameAlbumWithID:self.album.albumID
+                                                    toName:text
+                                                 errorText:&errorText];
+        if (!ok) {
+            [self presentAlbumOperationError:@"没法重命名相册" message:errorText ?: @"请稍后再试。"];
+            return;
+        }
+        self.title = self.album.name;
+        [self reloadAlbumItems];
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)deleteAlbumTapped {
+    if ([self.album.albumID isEqualToString:VPUnclassifiedAlbumID]) { return; }
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"删除相册？"
+                                                                   message:[NSString stringWithFormat:
+                                                                            @"「%@」会被删除，里面的视频不会被删除；没有归入其他相册的视频会回到「未分类」。",
+                                                                            self.album.name]
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    __weak typeof(self) weakSelf = self;
+    [alert addAction:[UIAlertAction actionWithTitle:@"删除相册" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) { return; }
+        NSString *errorText = nil;
+        BOOL ok = [[VPAlbumStore shared] deleteAlbumWithID:self.album.albumID errorText:&errorText];
+        if (!ok) {
+            [self presentAlbumOperationError:@"没法删除相册" message:errorText ?: @"请稍后再试。"];
+            return;
+        }
+        [self.navigationController popViewControllerAnimated:YES];
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)presentAlbumOperationError:(NSString *)title message:(NSString *)message {
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) { return; }
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:title
+                                                                       message:message
+                                                                preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
+        [self presentViewController:alert animated:YES completion:nil];
+    });
 }
 
 - (void)playItem:(VPVideoItem *)item {

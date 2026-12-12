@@ -21,6 +21,8 @@
 @property (nonatomic, strong) VLCMediaThumbnailer *activeThumbnailer;
 @property (nonatomic) double generationSeconds;
 @property (nonatomic) NSInteger generationKey;
+@property (nonatomic) NSInteger generationEpoch;
+@property (nonatomic) NSInteger activeThumbnailEpoch;
 @property (nonatomic, strong) NSMutableArray<NSNumber *> *prefetchQueue;
 @property (nonatomic, strong) NSDate *lastInteraction;
 // 常驻预览播放器：只给 MKV 这类 AVFoundation 打不开的文件用。
@@ -159,6 +161,7 @@
     }
     self.generating = YES;
     NSInteger key = (NSInteger)llround(seconds * 2.0);
+    NSInteger epoch = self.generationEpoch;
     CMTime time = CMTimeMakeWithSeconds(seconds, 600);
     __weak typeof(self) weakSelf = self;
 
@@ -173,7 +176,7 @@
         }
         dispatch_async(dispatch_get_main_queue(), ^{
             __strong typeof(weakSelf) self2 = weakSelf;
-            if (!self2) { return; }
+            if (!self2 || self2.generationEpoch != epoch) { return; }
             self2.generating = NO;
             if (ui) {
                 if (self2.cache.count > 80) { [self2.cache removeAllObjects]; }
@@ -340,12 +343,22 @@
 }
 
 - (void)shutdown {
+    self.generationEpoch += 1;
+    self.generating = NO;
+    self.pendingCompletion = nil;
+    self.pendingSeconds = 0;
+    [self.prefetchQueue removeAllObjects];
+    [self.generator cancelAllCGImageGeneration];
+    self.activeThumbnailer.delegate = nil;
+    self.activeThumbnailer = nil;
+
     [self.snapshotTimer invalidate];
     self.snapshotTimer = nil;
     self.awaitingSnapshot = NO;
     VLCMediaPlayer *player = self.previewPlayer;
     self.previewPlayer = nil;
     self.previewPlayerReady = NO;
+    self.previewPlayerStarting = NO;
     if (player) {
         player.delegate = nil;
         player.drawable = nil;
@@ -369,18 +382,33 @@
     thumbnailer.thumbnailHeight = 640;
     thumbnailer.snapshotPosition = (float)MIN(MAX(seconds / self.duration, 0.0), 0.995);
     self.activeThumbnailer = thumbnailer;
+    self.activeThumbnailEpoch = self.generationEpoch;
     [thumbnailer fetchThumbnail];
 }
 
 - (void)mediaThumbnailer:(VLCMediaThumbnailer *)mediaThumbnailer didFinishThumbnail:(CGImageRef)thumbnail {
+    if (mediaThumbnailer != self.activeThumbnailer) { return; }
+    NSInteger epoch = self.activeThumbnailEpoch;
     UIImage *image = thumbnail ? [UIImage imageWithCGImage:thumbnail] : nil;
     if (!image) { VPLogLine(@"Preview", @"VLC 取帧失败 %.2fs", self.generationSeconds); }
-    dispatch_async(dispatch_get_main_queue(), ^{ [self finishVLCGenerationWithImage:image]; });
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        __strong typeof(weakSelf) self2 = weakSelf;
+        if (!self2 || self2.generationEpoch != epoch) { return; }
+        [self2 finishVLCGenerationWithImage:image];
+    });
 }
 
 - (void)mediaThumbnailerDidTimeOut:(VLCMediaThumbnailer *)mediaThumbnailer {
+    if (mediaThumbnailer != self.activeThumbnailer) { return; }
+    NSInteger epoch = self.activeThumbnailEpoch;
     VPLogLine(@"Preview", @"VLC 取帧超时 %.2fs", self.generationSeconds);
-    dispatch_async(dispatch_get_main_queue(), ^{ [self finishVLCGenerationWithImage:nil]; });
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        __strong typeof(weakSelf) self2 = weakSelf;
+        if (!self2 || self2.generationEpoch != epoch) { return; }
+        [self2 finishVLCGenerationWithImage:nil];
+    });
 }
 
 - (void)finishVLCGenerationWithImage:(UIImage *)image {

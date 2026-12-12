@@ -15,6 +15,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (nullable instancetype)initWithDictionary:(NSDictionary *)dictionary NS_DESIGNATED_INITIALIZER;
 
+/// 仅供 VPAlbumStore 在重命名校验通过后调用。
+- (void)updateName:(NSString *)name;
+
 - (NSDictionary *)dictionaryRepresentation;
 
 @end

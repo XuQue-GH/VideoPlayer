@@ -155,31 +155,39 @@
         [currentKeys addObject:item.url.lastPathComponent];
     }
 
-    NSString *firstError = nil;
-    for (NSString *key in [self.selectedKeys copy]) {
-        if (![currentKeys containsObject:key]) {
-            if (!firstError) { firstError = @"有视频已经不在视频库里，请重新选择。"; }
-            continue;
-        }
-        NSString *errorText = nil;
-        BOOL ok = [[VPAlbumStore shared] addVideoKey:key
-                                           toAlbumID:self.albumID
-                                           errorText:&errorText];
-        if (!ok && !firstError) {
-            firstError = errorText ?: @"添加失败";
+    NSMutableArray<NSString *> *validKeys = [NSMutableArray array];
+    BOOL hasMissing = NO;
+    for (NSString *key in self.selectedKeys) {
+        if ([currentKeys containsObject:key]) {
+            [validKeys addObject:key];
+        } else {
+            hasMissing = YES;
         }
     }
-
-    if (firstError) {
+    if (validKeys.count == 0) {
         UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"有些视频没添加成功"
-                                                                       message:firstError
+                                                                       message:@"选中的视频已经不在视频库里，请重新选择。"
                                                                 preferredStyle:UIAlertControllerStyleAlert];
         [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
         [self presentViewController:alert animated:YES completion:nil];
         return;
     }
 
-    VPLogLine(@"Albums", @"从选择器添加 %lu 个视频", (unsigned long)self.selectedKeys.count);
+    NSString *errorText = nil;
+    BOOL ok = [[VPAlbumStore shared] addVideoKeys:validKeys
+                                        toAlbumID:self.albumID
+                                        errorText:&errorText];
+    if (!ok) {
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"有些视频没添加成功"
+                                                                       message:errorText ?: @"请稍后再试。"
+                                                                preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
+        [self presentViewController:alert animated:YES completion:nil];
+        return;
+    }
+
+    VPLogLine(@"Albums", @"从选择器添加 %lu 个视频%@",
+              (unsigned long)validKeys.count, hasMissing ? @"（部分视频已不在库中）" : @"");
     void (^completion)(void) = self.completion;
     [self dismissViewControllerAnimated:YES completion:^{
         if (completion) { completion(); }

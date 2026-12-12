@@ -1262,6 +1262,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     self.titleLabel.text = self.item.name;
 
     self.engine = [self makeEngineForItem:self.item];
+    [self.preview shutdown];
     self.preview = [[VPPreviewGenerator alloc] initWithURL:self.item.url];
     self.scrubBar.videoAspectRatio = self.preview.aspectRatio;
     [self loadPreviewPlaceholder];

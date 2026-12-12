@@ -21,7 +21,18 @@ extern NSString * const VPUnclassifiedAlbumID;
 - (nullable VPAlbum *)createAlbumNamed:(NSString *)name
                              errorText:(NSString * _Nullable * _Nullable)errorText;
 
+- (BOOL)renameAlbumWithID:(NSString *)albumID
+                   toName:(NSString *)name
+                errorText:(NSString * _Nullable * _Nullable)errorText;
+
+- (BOOL)deleteAlbumWithID:(NSString *)albumID
+                errorText:(NSString * _Nullable * _Nullable)errorText;
+
 - (nullable VPAlbum *)albumWithID:(NSString *)albumID;
+
+- (BOOL)addVideoKeys:(NSArray<NSString *> *)videoKeys
+           toAlbumID:(NSString *)albumID
+           errorText:(NSString * _Nullable * _Nullable)errorText;
 
 - (BOOL)addVideoKey:(NSString *)videoKey
           toAlbumID:(NSString *)albumID
