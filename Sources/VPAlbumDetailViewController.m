@@ -554,7 +554,8 @@
             [self presentImportRejectedAlert];
             return;
         }
-        [self addImportedItemsToAlbum:added failedCount:0 cancelled:NO];
+        NSUInteger failedCount = urls.count > added.count ? urls.count - added.count : 0;
+        [self addImportedItemsToAlbum:added failedCount:(NSInteger)failedCount cancelled:NO];
     }];
 }
 
