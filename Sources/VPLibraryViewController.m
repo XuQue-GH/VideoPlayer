@@ -2,6 +2,7 @@
 #import "VPLibrary.h"
 #import "VPTheme.h"
 #import "VPPlayerViewController.h"
+#import "VPImageViewController.h"
 #import "VPSettingsViewController.h"
 #import "VPPhotoImporter.h"
 #import "VPLog.h"
@@ -195,7 +196,7 @@
 
     UILabel *detail = [[UILabel alloc] init];
     detail.translatesAutoresizingMaskIntoConstraints = NO;
-    detail.text = @"点右上角 + 新建相册，或从相册 / 文件导入。\n导入的视频会自动进入「未分类」相册。";
+    detail.text = @"点右上角 + 新建相册，或从相册 / 文件导入。\n导入的视频和图片会自动进入「未分类」相册。";
     detail.font = [UIFont systemFontOfSize:13 weight:UIFontWeightRegular];
     detail.textColor = [VPTheme secondaryLabel];
     detail.numberOfLines = 0;
@@ -282,9 +283,9 @@
 
     NSString *message;
     if (hasBackup) {
-        message = @"原来的相册索引无法读取，App 已把损坏文件备份，并以空相册启动。\n\n视频文件本身还在 Videos 文件夹，不会被删除；你可以重新建相册并把视频加回去。";
+        message = @"原来的相册索引无法读取，App 已把损坏文件备份，并以空相册启动。\n\n视频和图片文件还在 Videos / Images 文件夹，不会被删除；你可以重新建相册并把项目加回去。";
     } else {
-        message = @"原来的相册索引无法读取，也没能完成备份，App 已从空相册启动。\n\n视频文件本身还在 Videos 文件夹，不会被删除；你可以重新建相册并把视频加回去。";
+        message = @"原来的相册索引无法读取，也没能完成备份，App 已从空相册启动。\n\n视频和图片文件还在 Videos / Images 文件夹，不会被删除；你可以重新建相册并把项目加回去。";
     }
 
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"相册索引损坏"
@@ -307,13 +308,16 @@
     VPLogLine(@"Albums", @"已提示相册索引损坏，备份=%@", hasBackup ? backupURL.lastPathComponent : @"无");
 }
 
-- (nullable VPVideoItem *)coverItemForAlbum:(VPAlbum *)album visibleCount:(NSUInteger *)visibleCount {
+- (nullable VPVideoItem *)coverItemForAlbum:(VPAlbum *)album
+                                  videoCount:(NSUInteger *)videoCount
+                                  imageCount:(NSUInteger *)imageCount {
     NSSet<NSString *> *keys = [NSSet setWithArray:album.videoKeys];
     VPVideoItem *best = nil;
-    NSUInteger count = 0;
+    NSUInteger videos = 0;
+    NSUInteger images = 0;
     for (VPVideoItem *item in [VPLibrary shared].items) {
         if (![keys containsObject:item.url.lastPathComponent]) { continue; }
-        count += 1;
+        if (item.isImage) { images += 1; } else { videos += 1; }
         if (!best) {
             best = item;
             continue;
@@ -324,7 +328,8 @@
             best = item;
         }
     }
-    if (visibleCount) { *visibleCount = count; }
+    if (videoCount) { *videoCount = videos; }
+    if (imageCount) { *imageCount = images; }
     return best;
 }
 
@@ -398,10 +403,11 @@
 - (UICollectionViewCell *)collectionView:(UICollectionView *)collectionView cellForItemAtIndexPath:(NSIndexPath *)indexPath {
     VPAlbumGridCell *cell = [collectionView dequeueReusableCellWithReuseIdentifier:@"album" forIndexPath:indexPath];
     VPAlbum *album = self.displayAlbums[indexPath.item];
-    NSUInteger visibleCount = 0;
-    VPVideoItem *coverItem = [self coverItemForAlbum:album visibleCount:&visibleCount];
+    NSUInteger videoCount = 0;
+    NSUInteger imageCount = 0;
+    VPVideoItem *coverItem = [self coverItemForAlbum:album videoCount:&videoCount imageCount:&imageCount];
     cell.moreMenu = [self albumActionMenuForAlbum:album];
-    [cell configureWithAlbum:album coverItem:coverItem videoCount:visibleCount];
+    [cell configureWithAlbum:album coverItem:coverItem videoCount:videoCount imageCount:imageCount];
     return cell;
 }
 
@@ -459,7 +465,7 @@
 
 - (void)presentRenameAlbum:(VPAlbum *)album {
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"重命名相册"
-                                                                   message:@"只改相册名称，视频文件不会移动。"
+                                                                   message:@"只改相册名称，视频或图片文件不会移动。"
                                                             preferredStyle:UIAlertControllerStyleAlert];
     [alert addTextFieldWithConfigurationHandler:^(UITextField *textField) {
         textField.text = album.name;
@@ -490,7 +496,7 @@
 - (void)confirmDeleteAlbum:(VPAlbum *)album {
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"删除相册？"
                                                                    message:[NSString stringWithFormat:
-                                                                            @"「%@」会被删除，里面的视频不会被删除；没有归入其他相册的视频会回到「未分类」。",
+                                                                            @"「%@」会被删除，里面的视频或图片不会被删除；没有归入其他相册的项目会回到「未分类」。",
                                                                             album.name]
                                                             preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
@@ -634,7 +640,11 @@
 #pragma mark - 播放 / 导入
 
 - (void)playItem:(VPVideoItem *)item {
-    NSArray<VPVideoItem *> *sequence = [VPLibrary shared].items;
+    if (!item || item.isImage) { return; }
+    NSMutableArray<VPVideoItem *> *sequence = [NSMutableArray array];
+    for (VPVideoItem *candidate in [VPLibrary shared].items) {
+        if (!candidate.isImage) { [sequence addObject:candidate]; }
+    }
     VPPlayerViewController *player = [[VPPlayerViewController alloc] initWithItem:item sequence:sequence];
     player.modalPresentationStyle = UIModalPresentationFullScreen;
     [self presentViewController:player animated:YES completion:nil];
@@ -702,7 +712,7 @@
         [self showImportBusyAlertIfNeeded];
         return;
     }
-    NSMutableArray<UTType *> *types = [NSMutableArray arrayWithObjects:UTTypeMovie, UTTypeVideo, nil];
+    NSMutableArray<UTType *> *types = [NSMutableArray arrayWithObjects:UTTypeMovie, UTTypeVideo, UTTypeJPEG, UTTypePNG, UTTypeHEIC, nil];
     // Info.plist 里声明了 MKV/WebM 的导入类型；这里显式补上，避免不同系统的
     // UTType 数据库对自定义扩展名识别不一致。
     for (NSString *identifier in @[@"com.videolan.mkv", @"org.webmproject.webm",
@@ -779,7 +789,7 @@
             self.importDetailLabel.text = [NSString stringWithFormat:@"%@ · 正在从 iCloud 下载，请稍候", counter];
         });
     } else {
-        NSString *displayName = name.length > 0 ? name : @"视频";
+        NSString *displayName = name.length > 0 ? name : @"项目";
         self.importDetailLabel.text = [NSString stringWithFormat:@"%@ · %@", counter, displayName];
         [self.importProgressView setProgress:MIN(MAX(fraction, 0), 1) animated:YES];
     }
@@ -798,14 +808,14 @@
         [self.collectionView setContentOffset:CGPointMake(0, -self.collectionView.adjustedContentInset.top) animated:YES];
     }
 
-    // 用户主动取消时只保留已经导入完成的视频，不再自动播放或弹失败提示。
+    // 用户主动取消时只保留已经导入完成的项目，不再自动播放或弹失败提示。
     if (cancelled) { return; }
 
     if (failedCount > 0) {
         NSString *message = [NSString stringWithFormat:
-                             @"%ld 个视频没能取到原片。\niCloud 里还没下载到本机的视频需要网络；相册里个别特殊格式也可能读不出来。",
+                             @"%ld 个项目没能取到原片。\niCloud 里还没下载到本机的项目需要网络；相册里个别特殊格式也可能读不出来。",
                              (long)failedCount];
-        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"有视频没导入成功"
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"有项目没导入成功"
                                                                        message:message
                                                                 preferredStyle:UIAlertControllerStyleAlert];
         [alert addAction:[UIAlertAction actionWithTitle:@"复制日志" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
@@ -817,7 +827,7 @@
         }]];
         [self presentViewController:alert animated:YES completion:nil];
     } else if (added.count == 1) {
-        [self playItem:added.firstObject];
+        [self openItemAfterImport:added.firstObject];
     }
 }
 
@@ -826,7 +836,7 @@
     self.importCancelling = YES;
     self.importCancelButton.enabled = NO;
     self.importTitleLabel.text = @"正在取消";
-    self.importDetailLabel.text = @"已经导入完成的视频会保留";
+    self.importDetailLabel.text = @"已经导入完成的项目会保留";
     [self.photoImporter cancel];
 }
 
@@ -885,8 +895,8 @@
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         __strong typeof(weakSelf) self = weakSelf;
         if (!self) { return; }
-        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"没有可导入的视频"
-                                                                       message:@"所选文件不是支持的视频格式，或文件读取失败。支持 MP4、MOV、MKV、WebM、AVI 等常见视频格式。"
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"没有可导入的项目"
+                                                                       message:@"所选文件不是支持的格式，或文件读取失败。支持视频（MP4、MOV、MKV、WebM、AVI 等）和图片（JPG、PNG、HEIC）。"
                                                                 preferredStyle:UIAlertControllerStyleAlert];
         [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
             [self processPendingOpenURLsIfNeeded];
@@ -936,7 +946,7 @@
         [self endImport];
         [self reloadAlbums];
         if (added.count > 0) {
-            [self playItem:added.firstObject];
+            [self openItemAfterImport:added.firstObject];
         } else {
             [self presentImportRejectedAlert];
         }
@@ -944,6 +954,26 @@
 }
 
 #pragma mark - 设置 / 诊断
+
+- (void)openItemAfterImport:(VPVideoItem *)item {
+    if (!item) { return; }
+    if (!item.isImage) {
+        [self playItem:item];
+        return;
+    }
+    NSMutableArray<VPVideoItem *> *images = [NSMutableArray array];
+    NSUInteger start = 0;
+    for (VPVideoItem *candidate in [VPLibrary shared].items) {
+        if (!candidate.isImage) { continue; }
+        if ([candidate.url.path isEqualToString:item.url.path]) { start = images.count; }
+        [images addObject:candidate];
+    }
+    VPImageViewController *viewer = [[VPImageViewController alloc] initWithItems:images startIndex:start];
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:viewer];
+    nav.modalPresentationStyle = UIModalPresentationFullScreen;
+    nav.navigationBar.barStyle = UIBarStyleBlack;
+    [self presentViewController:nav animated:YES completion:nil];
+}
 
 - (void)diagnosticsTapped {
     VPDiagnosticsViewController *diagnostics = [[VPDiagnosticsViewController alloc] initWithNibName:nil bundle:nil];

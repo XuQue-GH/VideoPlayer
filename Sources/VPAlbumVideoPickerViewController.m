@@ -36,7 +36,7 @@
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = [VPTheme background];
-    self.title = @"添加视频";
+    self.title = @"添加项目";
 
     UIBarButtonItem *cancel = [[UIBarButtonItem alloc] initWithTitle:@"取消"
                                                                style:UIBarButtonItemStylePlain
@@ -110,7 +110,7 @@
 
 - (void)buildEmptyLabel {
     self.emptyLabel = [[UILabel alloc] init];
-    self.emptyLabel.text = @"没有可添加的视频\n先去导入一些视频吧";
+    self.emptyLabel.text = @"没有可添加的项目\n先去导入一些视频或图片吧";
     self.emptyLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightRegular];
     self.emptyLabel.textColor = [VPTheme secondaryLabel];
     self.emptyLabel.textAlignment = NSTextAlignmentCenter;
@@ -178,8 +178,8 @@
         }
     }
     if (validKeys.count == 0) {
-        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"有些视频没添加成功"
-                                                                       message:@"选中的视频已经不在视频库里，请重新选择。"
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"有些项目没添加成功"
+                                                                       message:@"选中的项目已经不在媒体库里，请重新选择。"
                                                                 preferredStyle:UIAlertControllerStyleAlert];
         [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
         [self presentViewController:alert animated:YES completion:nil];
@@ -191,7 +191,7 @@
                                         toAlbumID:self.albumID
                                         errorText:&errorText];
     if (!ok) {
-        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"有些视频没添加成功"
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"有些项目没添加成功"
                                                                        message:errorText ?: @"请稍后再试。"
                                                                 preferredStyle:UIAlertControllerStyleAlert];
         [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
@@ -199,8 +199,8 @@
         return;
     }
 
-    VPLogLine(@"Albums", @"从选择器添加 %lu 个视频%@",
-              (unsigned long)validKeys.count, hasMissing ? @"（部分视频已不在库中）" : @"");
+    VPLogLine(@"Albums", @"从选择器添加 %lu 个项目%@",
+              (unsigned long)validKeys.count, hasMissing ? @"（部分项目已不在库中）" : @"");
     void (^completion)(void) = self.completion;
     [self dismissViewControllerAnimated:YES completion:^{
         if (completion) { completion(); }

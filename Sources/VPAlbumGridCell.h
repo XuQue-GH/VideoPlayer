@@ -12,7 +12,10 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (BOOL)isMoreTouchActive;
 
-- (void)configureWithAlbum:(VPAlbum *)album coverItem:(nullable VPVideoItem *)coverItem videoCount:(NSUInteger)videoCount;
+- (void)configureWithAlbum:(VPAlbum *)album
+             coverItem:(nullable VPVideoItem *)coverItem
+            videoCount:(NSUInteger)videoCount
+            imageCount:(NSUInteger)imageCount;
 
 @end
 

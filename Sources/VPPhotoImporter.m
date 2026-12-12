@@ -40,7 +40,10 @@ static NSString *VPImportTimestamp(void);
     VPLogLine(@"PhotoImport", @"打开相册选择器");
 
     PHPickerConfiguration *configuration = [[PHPickerConfiguration alloc] init];
-    configuration.filter = [PHPickerFilter videosFilter];
+    configuration.filter = [PHPickerFilter anyFilterMatchingSubfilters:@[
+        [PHPickerFilter videosFilter],
+        [PHPickerFilter imagesFilter]
+    ]];
     configuration.selectionLimit = 0;   // 0 = 不限制，可多选
     // 保持原片，不为了「兼容」去转码：转码慢，而且可能损失画质。
     configuration.preferredAssetRepresentationMode = PHPickerConfigurationAssetRepresentationModeCurrent;
@@ -108,14 +111,16 @@ static NSString *VPImportTimestamp(void);
     });
 }
 
-/// 取一条视频的原片并写进 App。成功返回写入后的路径。
+/// 取一条视频或图片的原片并写进 App。成功返回写入后的路径。
 - (nullable NSURL *)importResult:(PHPickerResult *)result index:(NSInteger)index total:(NSInteger)total {
     NSItemProvider *provider = result.itemProvider;
-    NSString *typeIdentifier = [self typeIdentifierForProvider:provider];
-    VPLogLine(@"PhotoImport", @"第 %ld/%ld 个 开始 类型=%@ 名称=%@",
-              (long)(index + 1), (long)total, typeIdentifier ?: @"无", provider.suggestedName ?: @"无");
+    VPMediaKind kind = VPMediaKindVideo;
+    NSString *typeIdentifier = [self typeIdentifierForProvider:provider kind:&kind];
+    VPLogLine(@"PhotoImport", @"第 %ld/%ld 个 开始 类型=%@ 名称=%@ 媒体=%@",
+              (long)(index + 1), (long)total, typeIdentifier ?: @"无", provider.suggestedName ?: @"无",
+              kind == VPMediaKindImage ? @"图片" : @"视频");
     if (typeIdentifier.length == 0) {
-        VPLogLine(@"PhotoImport", @"第 %ld 个 没有可用的视频类型", (long)(index + 1));
+        VPLogLine(@"PhotoImport", @"第 %ld 个 没有可用的图片或视频类型", (long)(index + 1));
         return nil;
     }
 
@@ -140,6 +145,7 @@ static NSString *VPImportTimestamp(void);
         if (self && url && !self.cancelled) {
             destination = [self copyIntoLibraryFromURL:url
                                          suggestedName:provider.suggestedName
+                                                  kind:kind
                                                  index:index
                                                  total:total];
         }
@@ -160,15 +166,29 @@ static NSString *VPImportTimestamp(void);
     return destination;
 }
 
-- (nullable NSString *)typeIdentifierForProvider:(NSItemProvider *)provider {
-    NSArray<NSString *> *candidates = @[
+- (nullable NSString *)typeIdentifierForProvider:(NSItemProvider *)provider kind:(VPMediaKind *)kind {
+    // Live Photo 同时带图片和视频；先取图片，避免把用户选的照片导成一段短视频。
+    NSArray<NSString *> *imageCandidates = @[
+        UTTypeHEIC.identifier,
+        UTTypeJPEG.identifier,
+        UTTypePNG.identifier
+    ];
+    for (NSString *identifier in imageCandidates) {
+        if ([provider hasItemConformingToTypeIdentifier:identifier]) {
+            if (kind) { *kind = VPMediaKindImage; }
+            return identifier;
+        }
+    }
+
+    NSArray<NSString *> *videoCandidates = @[
         UTTypeMovie.identifier,
         UTTypeVideo.identifier,
         UTTypeQuickTimeMovie.identifier,
         UTTypeMPEG4Movie.identifier
     ];
-    for (NSString *identifier in candidates) {
+    for (NSString *identifier in videoCandidates) {
         if ([provider hasItemConformingToTypeIdentifier:identifier]) {
+            if (kind) { *kind = VPMediaKindVideo; }
             return identifier;
         }
     }
@@ -179,17 +199,19 @@ static NSString *VPImportTimestamp(void);
 
 - (nullable NSURL *)copyIntoLibraryFromURL:(NSURL *)source
                              suggestedName:(nullable NSString *)suggestedName
+                                      kind:(VPMediaKind)kind
                                      index:(NSInteger)index
                                      total:(NSInteger)total {
     NSFileManager *fileManager = [NSFileManager defaultManager];
-    NSURL *folder = [VPLibrary shared].folderURL;
+    NSURL *folder = [[VPLibrary shared] folderURLForItemKind:kind];
+    BOOL isImage = (kind == VPMediaKindImage);
 
     NSString *extension = source.pathExtension;
     NSString *base = [self sanitizedBaseName:suggestedName ?: source.lastPathComponent];
     if (base.length == 0) {
-        base = [NSString stringWithFormat:@"相册视频 %@", VPImportTimestamp()];
+        base = [NSString stringWithFormat:@"相册%@ %@", isImage ? @"图片" : @"视频", VPImportTimestamp()];
     }
-    if (extension.length == 0) { extension = @"mov"; }
+    if (extension.length == 0) { extension = isImage ? @"jpg" : @"mov"; }
 
     NSString *finalName = [self uniqueNameWithBase:base extension:extension inFolder:folder];
     NSURL *finalURL = [folder URLByAppendingPathComponent:finalName];
@@ -220,8 +242,8 @@ static NSString *VPImportTimestamp(void);
         return nil;
     }
 
-    VPLogLine(@"PhotoImport", @"第 %ld 个 写入成功 %@ %.1f MB",
-              (long)(index + 1), finalName, (double)expected / 1024.0 / 1024.0);
+    VPLogLine(@"PhotoImport", @"第 %ld 个 %@写入成功 %@ %.1f MB",
+              (long)(index + 1), isImage ? @"图片" : @"视频", finalName, (double)expected / 1024.0 / 1024.0);
     [self reportStage:VPPhotoImportStageCopying
                 index:index
                 total:total
@@ -306,7 +328,7 @@ static NSString *VPImportTimestamp(void);
     name = [name stringByReplacingOccurrencesOfString:@"/" withString:@"-"];
     name = [name stringByReplacingOccurrencesOfString:@":" withString:@"-"];
     name = [name stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-    if (name.length == 0) { name = @"相册视频"; }
+    if (name.length == 0) { name = @"相册项目"; }
     if (name.length > 60) { name = [name substringToIndex:60]; }
     return name;
 }

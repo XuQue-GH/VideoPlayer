@@ -99,6 +99,8 @@
         _countLabel.font = [UIFont systemFontOfSize:11 weight:UIFontWeightRegular];
         _countLabel.textColor = [UIColor colorWithWhite:1 alpha:0.70];
         _countLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+        _countLabel.adjustsFontSizeToFitWidth = YES;
+        _countLabel.minimumScaleFactor = 0.82;
         _countLabel.numberOfLines = 1;
         _countLabel.layer.shadowColor = [UIColor blackColor].CGColor;
         _countLabel.layer.shadowOffset = CGSizeMake(0, 1);
@@ -231,13 +233,26 @@
     self.metaTrailingToEdge.active = (moreMenu == nil);
 }
 
-- (void)configureWithAlbum:(VPAlbum *)album coverItem:(nullable VPVideoItem *)coverItem videoCount:(NSUInteger)videoCount {
+- (void)configureWithAlbum:(VPAlbum *)album
+                 coverItem:(nullable VPVideoItem *)coverItem
+                videoCount:(NSUInteger)videoCount
+                imageCount:(NSUInteger)imageCount {
     self.albumID = album.albumID;
     self.nameLabel.text = album.name;
-    self.countLabel.text = videoCount == 0
-        ? @"空相册"
-        : [NSString stringWithFormat:@"%lu 个视频", (unsigned long)videoCount];
-    self.videoIcon.hidden = (videoCount == 0);
+    NSUInteger total = videoCount + imageCount;
+    if (total == 0) {
+        self.countLabel.text = @"空相册";
+    } else if (imageCount == 0) {
+        self.countLabel.text = [NSString stringWithFormat:@"%lu 个视频", (unsigned long)videoCount];
+    } else if (videoCount == 0) {
+        self.countLabel.text = [NSString stringWithFormat:@"%lu 张图片", (unsigned long)imageCount];
+    } else {
+        self.countLabel.text = [NSString stringWithFormat:@"%lu 个视频 · %lu 张图片",
+                                (unsigned long)videoCount, (unsigned long)imageCount];
+    }
+    self.videoIcon.image = [UIImage systemImageNamed:
+                            (imageCount == 0 ? @"play.rectangle" : (videoCount == 0 ? @"photo" : @"square.stack"))];
+    self.videoIcon.hidden = (total == 0);
 
     self.thumbnail.image = nil;
     self.placeholderIcon.hidden = NO;

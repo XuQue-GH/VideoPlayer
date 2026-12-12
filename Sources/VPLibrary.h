@@ -5,29 +5,37 @@ NS_ASSUME_NONNULL_BEGIN
 /// 目录扫描完成、items 已更新（主线程发出）。
 FOUNDATION_EXPORT NSNotificationName const VPLibraryDidReloadNotification;
 
+typedef NS_ENUM(NSInteger, VPMediaKind) {
+    VPMediaKindVideo = 0,
+    VPMediaKindImage = 1
+};
+
 @interface VPVideoItem : NSObject
 
 @property (nonatomic, strong) NSURL *url;
 @property (nonatomic, copy) NSString *name;
 @property (nonatomic, copy) NSString *fileExtension;
 @property (nonatomic) long long byteCount;
-@property (nonatomic) double duration;      // 0 表示还没解析出来
+@property (nonatomic, assign) VPMediaKind kind;
+@property (nonatomic) double duration;      // 0 表示还没解析出来；图片恒为 0
 @property (nonatomic, strong, nullable) NSDate *modifiedAt;
 
-@property (nonatomic, readonly) NSString *subtitleText;   // "12:34 · 1.2 GB · MKV"
+@property (nonatomic, readonly, getter=isImage) BOOL image;
+@property (nonatomic, readonly) NSString *subtitleText;   // "12:34 · 1.2 GB · MKV" / "1.2 MB · HEIC"
 
 @end
 
-/// 负责 Documents/Videos 目录的增删查和缩略图缓存。
+/// 负责 Documents/Videos 与 Documents/Images 的增删查和缩略图缓存。
 /// 全部本地，不发任何网络请求。
 @interface VPLibrary : NSObject
 
 @property (class, nonatomic, readonly) VPLibrary *shared;
 
 @property (nonatomic, readonly) NSURL *folderURL;
+@property (nonatomic, readonly) NSURL *imageFolderURL;
 @property (nonatomic, readonly) NSArray<VPVideoItem *> *items;
 
-/// 后台扫描 Documents/Videos，完成后回主线程更新 items。
+/// 后台扫描视频与图片目录，完成后回主线程更新 items。
 - (void)reload;
 - (void)reloadWithCompletion:(void (^ _Nullable)(void))completion;
 
@@ -35,6 +43,9 @@ FOUNDATION_EXPORT NSNotificationName const VPLibraryDidReloadNotification;
 - (void)importURLs:(NSArray<NSURL *> *)urls
           moveFile:(BOOL)move
         completion:(void (^)(NSArray<VPVideoItem *> *added))completion;
+
+/// 导入器落盘用：图片进入 Images，视频进入 Videos。
+- (NSURL *)folderURLForItemKind:(VPMediaKind)kind;
 
 - (BOOL)deleteItem:(VPVideoItem *)item;
 

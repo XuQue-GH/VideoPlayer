@@ -6,7 +6,7 @@ NS_ASSUME_NONNULL_BEGIN
 extern NSNotificationName const VPAlbumStoreDidChangeNotification;
 extern NSString * const VPUnclassifiedAlbumID;
 
-/// 相册数据的本地存储：创建相册、持久化、视频归属增删、未分类计算，
+/// 相册数据的本地存储：创建相册、持久化、项目归属增删、未分类计算，
 /// 以及视频重命名/删除后的归属同步。
 @interface VPAlbumStore : NSObject
 

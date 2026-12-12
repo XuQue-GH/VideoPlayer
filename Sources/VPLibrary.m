@@ -4,6 +4,7 @@
 #import <AVFoundation/AVFoundation.h>
 #import <CommonCrypto/CommonDigest.h>
 #import <MobileVLCKit/MobileVLCKit.h>
+#import <ImageIO/ImageIO.h>
 
 NSNotificationName const VPLibraryDidReloadNotification = @"VPLibraryDidReloadNotification";
 
@@ -21,10 +22,19 @@ static NSSet<NSString *> *VPSupportedVideoExtensions(void) {
     return extensions;
 }
 
-static BOOL VPIsSupportedVideoURL(NSURL *url) {
+static NSSet<NSString *> *VPSupportedImageExtensions(void) {
+    static NSSet<NSString *> *extensions = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        extensions = [NSSet setWithArray:@[@"jpg", @"jpeg", @"png", @"heic", @"heif"]];
+    });
+    return extensions;
+}
+
+static BOOL VPIsSupportedFileURL(NSURL *url, NSSet<NSString *> *extensions) {
     if (!url.isFileURL) { return NO; }
     NSString *extension = url.pathExtension.lowercaseString;
-    if (extension.length == 0 || ![VPSupportedVideoExtensions() containsObject:extension]) {
+    if (extension.length == 0 || ![extensions containsObject:extension]) {
         return NO;
     }
 
@@ -38,11 +48,40 @@ static BOOL VPIsSupportedVideoURL(NSURL *url) {
     return YES;
 }
 
+static BOOL VPIsSupportedVideoURL(NSURL *url) {
+    return VPIsSupportedFileURL(url, VPSupportedVideoExtensions());
+}
+
+static BOOL VPIsSupportedImageURL(NSURL *url) {
+    return VPIsSupportedFileURL(url, VPSupportedImageExtensions());
+}
+
+
+static UIImage *VPImageThumbnailForURL(NSURL *url, CGFloat maxPixel) {
+    CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)url, NULL);
+    if (!source) { return nil; }
+    NSDictionary *options = @{
+        (__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways: @YES,
+        (__bridge NSString *)kCGImageSourceCreateThumbnailWithTransform: @YES,
+        (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize: @(MAX(64.0, maxPixel))
+    };
+    CGImageRef cg = CGImageSourceCreateThumbnailAtIndex(source, 0, (__bridge CFDictionaryRef)options);
+    CFRelease(source);
+    if (!cg) { return nil; }
+    UIImage *image = [UIImage imageWithCGImage:cg];
+    CGImageRelease(cg);
+    return image;
+}
+
 @implementation VPVideoItem
+
+- (BOOL)isImage {
+    return self.kind == VPMediaKindImage;
+}
 
 - (NSString *)subtitleText {
     NSMutableArray<NSString *> *pieces = [NSMutableArray array];
-    if (self.duration > 0) {
+    if (!self.isImage && self.duration > 0) {
         [pieces addObject:VPClock(self.duration)];
     }
     NSString *size = VPFileSize(self.byteCount);
@@ -89,6 +128,7 @@ static BOOL VPIsSupportedVideoURL(NSURL *url) {
 
 @interface VPLibrary ()
 @property (nonatomic, readwrite) NSURL *folderURL;
+@property (nonatomic, readwrite) NSURL *imageFolderURL;
 @property (nonatomic, readwrite) NSArray<VPVideoItem *> *items;
 @property (nonatomic, strong) NSCache<NSString *, UIImage *> *thumbCache;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSNumber *> *durationCache;
@@ -114,6 +154,10 @@ static BOOL VPIsSupportedVideoURL(NSURL *url) {
     return shared;
 }
 
+- (NSURL *)folderURLForItemKind:(VPMediaKind)kind {
+    return kind == VPMediaKindImage ? self.imageFolderURL : self.folderURL;
+}
+
 - (instancetype)init {
     self = [super init];
     if (self) {
@@ -130,7 +174,9 @@ static BOOL VPIsSupportedVideoURL(NSURL *url) {
         NSFileManager *fm = [NSFileManager defaultManager];
         NSURL *documents = [fm URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
         _folderURL = [documents URLByAppendingPathComponent:@"Videos" isDirectory:YES];
+        _imageFolderURL = [documents URLByAppendingPathComponent:@"Images" isDirectory:YES];
         [fm createDirectoryAtURL:_folderURL withIntermediateDirectories:YES attributes:nil error:NULL];
+        [fm createDirectoryAtURL:_imageFolderURL withIntermediateDirectories:YES attributes:nil error:NULL];
 
         NSURL *caches = [fm URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject;
         _thumbFolderURL = [caches URLByAppendingPathComponent:@"VPLibrary/thumbs" isDirectory:YES];
@@ -175,10 +221,17 @@ static BOOL VPIsSupportedVideoURL(NSURL *url) {
                 return;
             }
             self.items = found;
-            VPLogLine(@"Library", @"扫描完成 %lu 个视频", (unsigned long)found.count);
+            NSUInteger videoCount = 0;
+            NSUInteger imageCount = 0;
             for (VPVideoItem *item in found) {
-                if (item.duration <= 0) { [self probeDurationForItem:item]; }
+                if (item.isImage) {
+                    imageCount += 1;
+                } else {
+                    videoCount += 1;
+                    if (item.duration <= 0) { [self probeDurationForItem:item]; }
+                }
             }
+            VPLogLine(@"Library", @"扫描完成 %lu 个视频 / %lu 张图片", (unsigned long)videoCount, (unsigned long)imageCount);
             [[NSNotificationCenter defaultCenter] postNotificationName:VPLibraryDidReloadNotification object:self];
 
             NSArray<void (^)(void)> *callbacks = [self.pendingReloadCompletions copy];
@@ -192,9 +245,24 @@ static BOOL VPIsSupportedVideoURL(NSURL *url) {
 
 /// 纯后台扫描：只读文件系统和传入的时长快照，不碰 self.items / 主线程 UI。
 - (NSArray<VPVideoItem *> *)scanItemsWithDurationSnapshot:(NSDictionary<NSString *, NSNumber *> *)durations {
+    NSMutableArray<VPVideoItem *> *found = [NSMutableArray array];
+    [found addObjectsFromArray:[self scanFolder:self.folderURL kind:VPMediaKindVideo durations:durations]];
+    [found addObjectsFromArray:[self scanFolder:self.imageFolderURL kind:VPMediaKindImage durations:durations]];
+
+    [found sortUsingComparator:^NSComparisonResult(VPVideoItem *a, VPVideoItem *b) {
+        NSDate *da = a.modifiedAt ?: [NSDate distantPast];
+        NSDate *db = b.modifiedAt ?: [NSDate distantPast];
+        return [db compare:da];
+    }];
+    return found;
+}
+
+- (NSArray<VPVideoItem *> *)scanFolder:(NSURL *)folder
+                                  kind:(VPMediaKind)kind
+                             durations:(NSDictionary<NSString *, NSNumber *> *)durations {
     NSFileManager *fm = [NSFileManager defaultManager];
     NSArray<NSURLResourceKey> *keys = @[NSURLIsRegularFileKey, NSURLFileSizeKey, NSURLContentModificationDateKey];
-    NSArray<NSURL *> *urls = [fm contentsOfDirectoryAtURL:self.folderURL
+    NSArray<NSURL *> *urls = [fm contentsOfDirectoryAtURL:folder
                                includingPropertiesForKeys:keys
                                                   options:NSDirectoryEnumerationSkipsHiddenFiles
                                                     error:NULL];
@@ -203,12 +271,14 @@ static BOOL VPIsSupportedVideoURL(NSURL *url) {
         NSNumber *isRegular = nil;
         [url getResourceValue:&isRegular forKey:NSURLIsRegularFileKey error:NULL];
         if (!isRegular.boolValue) { continue; }
-        if (!VPIsSupportedVideoURL(url)) { continue; }
+        BOOL supported = kind == VPMediaKindImage ? VPIsSupportedImageURL(url) : VPIsSupportedVideoURL(url);
+        if (!supported) { continue; }
 
         VPVideoItem *item = [VPVideoItem new];
         item.url = url;
         item.name = url.lastPathComponent.stringByDeletingPathExtension;
         item.fileExtension = url.pathExtension;
+        item.kind = kind;
         NSNumber *size = nil;
         [url getResourceValue:&size forKey:NSURLFileSizeKey error:NULL];
         item.byteCount = size.longLongValue;
@@ -216,16 +286,12 @@ static BOOL VPIsSupportedVideoURL(NSURL *url) {
         [url getResourceValue:&modified forKey:NSURLContentModificationDateKey error:NULL];
         item.modifiedAt = modified;
 
-        NSNumber *cached = durations[[self cacheKeyForURL:url]];
-        if (cached.doubleValue > 0) { item.duration = cached.doubleValue; }
+        if (kind == VPMediaKindVideo) {
+            NSNumber *cached = durations[[self cacheKeyForURL:url]];
+            if (cached.doubleValue > 0) { item.duration = cached.doubleValue; }
+        }
         [found addObject:item];
     }
-
-    [found sortUsingComparator:^NSComparisonResult(VPVideoItem *a, VPVideoItem *b) {
-        NSDate *da = a.modifiedAt ?: [NSDate distantPast];
-        NSDate *db = b.modifiedAt ?: [NSDate distantPast];
-        return [db compare:da];
-    }];
     return found;
 }
 
@@ -242,6 +308,7 @@ static BOOL VPIsSupportedVideoURL(NSURL *url) {
 #pragma mark - 时长
 
 - (void)probeDurationForItem:(VPVideoItem *)item {
+    if (item.isImage) { return; }
     NSString *key = [self cacheKeyForURL:item.url];
     NSNumber *cached = self.durationCache[key];
     if (cached.doubleValue > 0) {
@@ -331,12 +398,14 @@ static BOOL VPIsSupportedVideoURL(NSURL *url) {
         NSFileManager *fm = [NSFileManager defaultManager];
         for (NSURL *source in urls) {
             BOOL scoped = [source startAccessingSecurityScopedResource];
-            if (!VPIsSupportedVideoURL(source)) {
+            BOOL isImage = VPIsSupportedImageURL(source);
+            if (!isImage && !VPIsSupportedVideoURL(source)) {
                 if (scoped) { [source stopAccessingSecurityScopedResource]; }
                 VPLogLine(@"Import", @"跳过不支持的文件 %@", source.lastPathComponent ?: @"?");
                 continue;
             }
-            NSURL *destination = [self uniqueDestinationForName:source.lastPathComponent];
+            VPMediaKind kind = isImage ? VPMediaKindImage : VPMediaKindVideo;
+            NSURL *destination = [self uniqueDestinationForName:source.lastPathComponent kind:kind];
             NSError *error = nil;
             BOOL ok = NO;
             if (move) {
@@ -349,10 +418,11 @@ static BOOL VPIsSupportedVideoURL(NSURL *url) {
             if (scoped) { [source stopAccessingSecurityScopedResource]; }
             if (ok) {
                 [copied addObject:destination];
-                VPLogLine(@"Import", @"文件导入 %@ 成功 %.1f MB", destination.lastPathComponent,
+                VPLogLine(@"Import", @"%@导入 %@ 成功 %.1f MB",
+                          isImage ? @"图片" : @"视频", destination.lastPathComponent,
                           [[[NSFileManager defaultManager] attributesOfItemAtPath:destination.path error:NULL][NSFileSize] doubleValue] / 1024.0 / 1024.0);
             } else {
-                VPLogLine(@"Import", @"文件导入 %@ 失败：%@", source.lastPathComponent,
+                VPLogLine(@"Import", @"%@导入 %@ 失败：%@", isImage ? @"图片" : @"视频", source.lastPathComponent,
                           error.localizedDescription ?: @"未知错误");
             }
         }
@@ -370,18 +440,19 @@ static BOOL VPIsSupportedVideoURL(NSURL *url) {
     });
 }
 
-- (NSURL *)uniqueDestinationForName:(NSString *)name {
-    NSString *clean = name.length > 0 ? name : @"video";
+- (NSURL *)uniqueDestinationForName:(NSString *)name kind:(VPMediaKind)kind {
+    NSURL *folder = [self folderURLForItemKind:kind];
+    NSString *clean = name.length > 0 ? name : (kind == VPMediaKindImage ? @"image" : @"video");
     NSString *base = clean.stringByDeletingPathExtension;
     NSString *ext = clean.pathExtension;
-    NSURL *destination = [self.folderURL URLByAppendingPathComponent:clean];
+    NSURL *destination = [folder URLByAppendingPathComponent:clean];
     NSFileManager *fm = [NSFileManager defaultManager];
     NSInteger index = 2;
     while ([fm fileExistsAtPath:destination.path]) {
         NSString *next = ext.length > 0
             ? [NSString stringWithFormat:@"%@ %ld.%@", base, (long)index, ext]
             : [NSString stringWithFormat:@"%@ %ld", base, (long)index];
-        destination = [self.folderURL URLByAppendingPathComponent:next];
+        destination = [folder URLByAppendingPathComponent:next];
         index += 1;
     }
     return destination;
@@ -442,7 +513,8 @@ static BOOL VPRenameFail(NSString **errorText, NSString *reason) {
         }
     }
     NSString *newName = ext.length > 0 ? [clean stringByAppendingPathExtension:ext] : clean;
-    NSURL *newURL = [self.folderURL URLByAppendingPathComponent:newName isDirectory:NO];
+    NSURL *parentFolder = oldURL.URLByDeletingLastPathComponent;
+    NSURL *newURL = [parentFolder URLByAppendingPathComponent:newName isDirectory:NO];
     NSString *oldName = oldURL.lastPathComponent;
 
     if ([newName isEqualToString:oldName]) {
@@ -451,14 +523,18 @@ static BOOL VPRenameFail(NSString **errorText, NSString *reason) {
 
     BOOL sameFileIgnoringCase = ([oldURL.path caseInsensitiveCompare:newURL.path] == NSOrderedSame);
     if (!sameFileIgnoringCase && [fm fileExistsAtPath:newURL.path]) {
-        return VPRenameFail(errorText, @"已经有同名视频了");
+        return VPRenameFail(errorText, @"已经有同名文件了");
     }
 
-    // 迁移用的旧缓存信息要在移动前取
-    NSString *oldDurationKey = [self cacheKeyForURL:oldURL];
-    NSNumber *durationValue = self.durationCache[oldDurationKey];
-    if (durationValue.doubleValue <= 0 && item.duration > 0) {
-        durationValue = @(item.duration);
+    // 迁移用的旧缓存信息要在移动前取；图片没有时长缓存。
+    NSString *oldDurationKey = nil;
+    NSNumber *durationValue = nil;
+    if (!item.isImage) {
+        oldDurationKey = [self cacheKeyForURL:oldURL];
+        durationValue = self.durationCache[oldDurationKey];
+        if (durationValue.doubleValue <= 0 && item.duration > 0) {
+            durationValue = @(item.duration);
+        }
     }
     NSString *oldThumbKey = [self thumbKeyForItem:item];
     NSURL *oldThumbURL = [self thumbURLForItem:item];
@@ -467,7 +543,7 @@ static BOOL VPRenameFail(NSString **errorText, NSString *reason) {
     BOOL moved = NO;
     if (sameFileIgnoringCase) {
         // 大小写改名：先挪到临时名，再落到目标名，避免在大小写不敏感的文件系统上原地打转
-        NSURL *tempURL = [self.folderURL URLByAppendingPathComponent:
+        NSURL *tempURL = [parentFolder URLByAppendingPathComponent:
                           [NSString stringWithFormat:@".vprename-%@", [[NSUUID UUID] UUIDString]]];
         if ([fm moveItemAtURL:oldURL toURL:tempURL error:&moveError]) {
             moved = [fm moveItemAtURL:tempURL toURL:newURL error:&moveError];
@@ -485,7 +561,7 @@ static BOOL VPRenameFail(NSString **errorText, NSString *reason) {
     }
 
     // 时长缓存：键里带文件名和修改时间，换名后重新算一次键，把旧值搬过去
-    if (durationValue.doubleValue > 0) {
+    if (!item.isImage && durationValue.doubleValue > 0) {
         [self.durationCache removeObjectForKey:oldDurationKey];
         NSString *newDurationKey = [self cacheKeyForURL:newURL];
         self.durationCache[newDurationKey] = durationValue;
@@ -565,6 +641,11 @@ static BOOL VPRenameFail(NSString **errorText, NSString *reason) {
             });
             return;
         }
+        // 图片没有视频帧可截，缩略图生成失败就直接结束。
+        if (item.isImage) {
+            dispatch_async(dispatch_get_main_queue(), ^{ completion(nil); });
+            return;
+        }
         // AVFoundation 打不开（MKV 等），回主线程用 VLC 取一帧
         dispatch_async(dispatch_get_main_queue(), ^{
             [self vlcThumbnailForItem:item completion:^(UIImage *vlcImage) {
@@ -585,6 +666,9 @@ static BOOL VPRenameFail(NSString **errorText, NSString *reason) {
 }
 
 - (nullable UIImage *)generateThumbnailForItem:(VPVideoItem *)item {
+    if (item.isImage) {
+        return VPImageThumbnailForURL(item.url, 640.0);
+    }
     AVURLAsset *asset = [AVURLAsset URLAssetWithURL:item.url options:nil];
     AVAssetImageGenerator *generator = [AVAssetImageGenerator assetImageGeneratorWithAsset:asset];
     generator.appliesPreferredTrackTransform = YES;
@@ -628,6 +712,10 @@ static BOOL VPRenameFail(NSString **errorText, NSString *reason) {
 }
 
 - (void)vlcThumbnailForItem:(VPVideoItem *)item completion:(void (^)(UIImage *))completion {
+    if (item.isImage) {
+        if (completion) { completion(nil); }
+        return;
+    }
     VLCMedia *media = [VLCMedia mediaWithURL:item.url];
     VPVLCThumbnailRequest *request = [VPVLCThumbnailRequest new];
 

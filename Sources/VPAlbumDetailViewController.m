@@ -6,6 +6,7 @@
 #import "VPVideoCell.h"
 #import "VPPlayerViewController.h"
 #import "VPDetailViewController.h"
+#import "VPImageViewController.h"
 #import "VPTheme.h"
 #import "VPLog.h"
 
@@ -96,7 +97,7 @@
                                                             style:UIBarButtonItemStylePlain
                                                            target:self
                                                            action:@selector(addVideosTapped)];
-    add.accessibilityLabel = @"添加视频";
+    add.accessibilityLabel = @"添加项目";
     UIBarButtonItem *more = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"ellipsis.circle"]
                                                              style:UIBarButtonItemStylePlain
                                                             target:nil
@@ -165,7 +166,7 @@
 
     self.emptyAction = [UIButton buttonWithType:UIButtonTypeSystem];
     self.emptyAction.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.emptyAction setTitle:@"添加视频" forState:UIControlStateNormal];
+    [self.emptyAction setTitle:@"添加项目" forState:UIControlStateNormal];
     self.emptyAction.titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
     [self.emptyAction setTitleColor:[UIColor blackColor] forState:UIControlStateNormal];
     self.emptyAction.backgroundColor = [UIColor whiteColor];
@@ -204,7 +205,7 @@
 
 #pragma mark - 数据
 
-- (NSArray<NSString *> *)allVideoKeys {
+- (NSArray<NSString *> *)allMediaKeys {
     NSMutableArray<NSString *> *keys = [NSMutableArray array];
     for (VPVideoItem *item in [VPLibrary shared].items) {
         [keys addObject:item.url.lastPathComponent];
@@ -217,7 +218,7 @@
     NSArray<NSString *> *keys = nil;
 
     if (unclassified) {
-        keys = [[VPAlbumStore shared] unclassifiedVideoKeysForAllKeys:[self allVideoKeys]];
+        keys = [[VPAlbumStore shared] unclassifiedVideoKeysForAllKeys:[self allMediaKeys]];
         self.album.videoKeys = keys;
     } else {
         VPAlbum *current = [[VPAlbumStore shared] albumWithID:self.album.albumID];
@@ -251,14 +252,14 @@
     BOOL unclassified = [self.album.albumID isEqualToString:VPUnclassifiedAlbumID];
     if (unclassified) {
         self.emptyIcon.image = [UIImage systemImageNamed:@"tray"];
-        self.emptyTitle.text = @"没有未分类视频";
-        self.emptyDetail.text = @"没有未归入任何相册的视频。";
+        self.emptyTitle.text = @"没有未分类项目";
+        self.emptyDetail.text = @"没有未归入任何相册的视频或图片。";
         self.emptyActionHeight.constant = 0;
         self.emptyAction.hidden = YES;
     } else {
-        self.emptyIcon.image = [UIImage systemImageNamed:@"film"];
+        self.emptyIcon.image = [UIImage systemImageNamed:@"rectangle.stack"];
         self.emptyTitle.text = @"这个相册还是空的";
-        self.emptyDetail.text = @"点右上角 + 或下方按钮，把视频放进来。";
+        self.emptyDetail.text = @"点右上角 + 或下方按钮，把视频或图片放进来。";
         self.emptyActionHeight.constant = 44;
         self.emptyAction.hidden = NO;
     }
@@ -300,7 +301,7 @@
 - (void)renameAlbumTapped {
     if ([self.album.albumID isEqualToString:VPUnclassifiedAlbumID]) { return; }
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"重命名相册"
-                                                                   message:@"只改相册名称，视频文件不会移动。"
+                                                                   message:@"只改相册名称，视频或图片文件不会移动。"
                                                             preferredStyle:UIAlertControllerStyleAlert];
     [alert addTextFieldWithConfigurationHandler:^(UITextField *textField) {
         textField.text = self.album.name;
@@ -333,7 +334,7 @@
     if ([self.album.albumID isEqualToString:VPUnclassifiedAlbumID]) { return; }
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"删除相册？"
                                                                    message:[NSString stringWithFormat:
-                                                                            @"「%@」会被删除，里面的视频不会被删除；没有归入其他相册的视频会回到「未分类」。",
+                                                                            @"「%@」会被删除，里面的视频或图片不会被删除；没有归入其他相册的项目会回到「未分类」。",
                                                                             self.album.name]
                                                             preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
@@ -366,14 +367,35 @@
 }
 
 - (void)playItem:(VPVideoItem *)item {
-    VPPlayerViewController *player = [[VPPlayerViewController alloc] initWithItem:item sequence:self.items];
+    if (item.isImage) {
+        NSMutableArray<VPVideoItem *> *images = [NSMutableArray array];
+        NSUInteger start = 0;
+        for (VPVideoItem *candidate in self.items) {
+            if (!candidate.isImage) { continue; }
+            if ([candidate.url.path isEqualToString:item.url.path]) { start = images.count; }
+            [images addObject:candidate];
+        }
+        VPImageViewController *viewer = [[VPImageViewController alloc] initWithItems:images startIndex:start];
+        UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:viewer];
+        nav.modalPresentationStyle = UIModalPresentationFullScreen;
+        nav.navigationBar.barStyle = UIBarStyleBlack;
+        [self presentViewController:nav animated:YES completion:nil];
+        return;
+    }
+    NSMutableArray<VPVideoItem *> *videos = [NSMutableArray array];
+    for (VPVideoItem *candidate in self.items) {
+        if (!candidate.isImage) { [videos addObject:candidate]; }
+    }
+    VPPlayerViewController *player = [[VPPlayerViewController alloc] initWithItem:item sequence:videos];
     player.modalPresentationStyle = UIModalPresentationFullScreen;
     [self presentViewController:player animated:YES completion:nil];
 }
 
 - (void)confirmDeleteItem:(VPVideoItem *)item {
     NSString *key = item.url.lastPathComponent;
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"删除这个视频？"
+    NSString *kindName = item.isImage ? @"图片" : @"视频";
+    NSString *deleteTitle = item.isImage ? @"删除这张图片？" : @"删除这个视频？";
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:deleteTitle
                                                                    message:[NSString stringWithFormat:@"「%@」会从本机彻底删除，不能恢复。", item.name]
                                                             preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"删除" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
@@ -385,14 +407,14 @@
             if (!synced) {
                 [self presentAlbumSyncErrorWithTitle:@"相册索引没保存"
                                              message:[NSString stringWithFormat:
-                                                      @"视频文件已经删除，但相册索引没能保存。%@\n下次启动会自动忽略这个已不存在的视频；如果它仍出现在相册里，重新打开 App 即可。",
-                                                      syncError ?: @"可能是存储空间不足。"]];
+                                                      @"%@文件已经删除，但相册索引没能保存。%@\n下次启动会自动忽略这个已不存在的项目；如果它仍出现在相册里，重新打开 App 即可。",
+                                                      kindName, syncError ?: @"可能是存储空间不足。"]];
             }
             return;
         }
 
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            UIAlertController *failed = [UIAlertController alertControllerWithTitle:@"没法删除视频"
+            UIAlertController *failed = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"没法删除%@", kindName]
                                                                             message:@"文件可能正在被占用，或存储空间出了点问题。请稍后再试。"
                                                                      preferredStyle:UIAlertControllerStyleAlert];
             [failed addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
@@ -446,15 +468,15 @@
                                                                    toKey:newKey
                                                                errorText:&syncError];
             if (!synced) {
-                NSURL *newURL = [[VPLibrary shared].folderURL URLByAppendingPathComponent:newKey isDirectory:NO];
+                NSURL *newURL = [item.url.URLByDeletingLastPathComponent URLByAppendingPathComponent:newKey isDirectory:NO];
                 VPVideoItem *renamed = [[VPLibrary shared] itemWithURL:newURL];
                 BOOL rolledBack = renamed && [[VPLibrary shared] renameItem:renamed
                                                                  toBaseName:oldBaseName
                                                                       error:NULL];
                 [self reloadAlbumItems];
                 NSString *message = rolledBack
-                    ? [NSString stringWithFormat:@"相册索引没能保存，视频已恢复原名。%@", syncError ?: @"可能是存储空间不足。"]
-                    : [NSString stringWithFormat:@"视频已改名为「%@」，但相册索引没能保存。它可能会出现在「未分类」，请重新把它加入相册。%@", newKey, syncError ?: @""];
+                    ? [NSString stringWithFormat:@"相册索引没能保存，%@已恢复原名。%@", item.isImage ? @"图片" : @"视频", syncError ?: @"可能是存储空间不足。"]
+                    : [NSString stringWithFormat:@"%@已改名为「%@」，但相册索引没能保存。它可能会出现在「未分类」，请重新把它加入相册。%@", item.isImage ? @"图片" : @"视频", newKey, syncError ?: @""];
                 [self presentAlbumSyncErrorWithTitle:@"相册同步失败" message:message];
                 return;
             }
@@ -485,6 +507,7 @@
 }
 
 - (void)openDetailForItem:(VPVideoItem *)item {
+    if (!item || item.isImage) { return; }
     VPDetailViewController *detail = [[VPDetailViewController alloc] initWithItem:item];
     [self.navigationController pushViewController:detail animated:YES];
 }
@@ -534,9 +557,15 @@
                                                                    message:nil
                                                             preferredStyle:UIAlertControllerStyleActionSheet];
     __weak typeof(self) weakSelf = self;
-    [sheet addAction:[UIAlertAction actionWithTitle:@"详情" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-        dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf openDetailForItem:item]; });
-    }]];
+    if (item.isImage) {
+        [sheet addAction:[UIAlertAction actionWithTitle:@"查看图片" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf playItem:item]; });
+        }]];
+    } else {
+        [sheet addAction:[UIAlertAction actionWithTitle:@"详情" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf openDetailForItem:item]; });
+        }]];
+    }
     [sheet addAction:[UIAlertAction actionWithTitle:@"重命名" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
         dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf presentRenameForItem:item]; });
     }]];
@@ -545,7 +574,7 @@
             dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf removeItemFromAlbum:item]; });
         }]];
     }
-    [sheet addAction:[UIAlertAction actionWithTitle:@"删除视频" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+    [sheet addAction:[UIAlertAction actionWithTitle:(item.isImage ? @"删除图片" : @"删除视频") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
         dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf confirmDeleteItem:item]; });
     }]];
     [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
@@ -578,8 +607,11 @@
         __strong typeof(weakSelf) self = weakSelf;
         if (!self) { return nil; }
 
-        UIAction *detail = [UIAction actionWithTitle:@"详情" image:[UIImage systemImageNamed:@"info.circle"] identifier:nil handler:^(UIAction *action) {
-            [self openDetailForItem:item];
+        UIAction *detail = [UIAction actionWithTitle:(item.isImage ? @"查看图片" : @"详情")
+                                              image:[UIImage systemImageNamed:(item.isImage ? @"photo" : @"info.circle")]
+                                         identifier:nil
+                                            handler:^(UIAction *action) {
+            [self playItem:item];
         }];
 
         UIAction *rename = [UIAction actionWithTitle:@"重命名" image:[UIImage systemImageNamed:@"pencil"] identifier:nil handler:^(UIAction *action) {
@@ -594,7 +626,7 @@
             [children addObject:remove];
         }
 
-        UIAction *delete = [UIAction actionWithTitle:@"删除视频" image:[UIImage systemImageNamed:@"trash"] identifier:nil handler:^(UIAction *action) {
+        UIAction *delete = [UIAction actionWithTitle:(item.isImage ? @"删除图片" : @"删除视频") image:[UIImage systemImageNamed:@"trash"] identifier:nil handler:^(UIAction *action) {
             [self confirmDeleteItem:item];
         }];
         delete.attributes = UIMenuElementAttributesDestructive;

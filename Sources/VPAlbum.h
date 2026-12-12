@@ -2,7 +2,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-/// 一个视频分组相册。只保存视频文件名，不移动、不复制视频文件。
+/// 一个相册分组。只保存项目文件名，不移动、不复制视频或图片文件。
 @interface VPAlbum : NSObject
 
 @property (nonatomic, copy, readonly) NSString *albumID;

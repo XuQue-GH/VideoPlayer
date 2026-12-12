@@ -86,7 +86,7 @@ typedef NS_ENUM(NSInteger, VPSettingsSwitch) {
         case 2:
             return @"单击画面显示或隐藏控件，双击左右两侧后退/前进 5 秒，长按 2 倍速，横向拖动找进度。每个手势都有对应的屏幕按钮。";
         case 3:
-            return @"视频保存在本机的「文件 › 我的 iPhone › 视频播放器 › Videos」里，卸载 App 会一起删掉。";
+            return @"视频和图片保存在本机的「文件 › 我的 iPhone › 视频播放器 › Videos / Images」里，卸载 App 会一起删掉。";
         case 4:
             return @"除「从相册导入」时由系统从 iCloud 下载原片外，App 不发起任何网络请求，不上传任何内容，不申请本地网络权限，不接统计或崩溃上报。";
         default:
@@ -127,7 +127,7 @@ typedef NS_ENUM(NSInteger, VPSettingsSwitch) {
                               key:@"vp.longPressEnabled" defaultValue:YES];
         }
     } else if (indexPath.section == 3) {
-        cell.textLabel.text = @"视频占用";
+        cell.textLabel.text = @"媒体占用";
         cell.detailTextLabel.text = self.storageText ?: @"统计中…";
     } else {
         if (indexPath.row == 0) {
@@ -193,16 +193,20 @@ typedef NS_ENUM(NSInteger, VPSettingsSwitch) {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
         unsigned long long total = 0;
         NSFileManager *fm = [NSFileManager defaultManager];
-        NSArray<NSURL *> *files = [fm contentsOfDirectoryAtURL:[VPLibrary shared].folderURL
-                                   includingPropertiesForKeys:@[NSURLFileSizeKey]
-                                                      options:NSDirectoryEnumerationSkipsHiddenFiles
-                                                        error:NULL];
+        NSMutableArray<NSURL *> *files = [NSMutableArray array];
+        for (NSURL *folder in @[[VPLibrary shared].folderURL, [VPLibrary shared].imageFolderURL]) {
+            NSArray<NSURL *> *found = [fm contentsOfDirectoryAtURL:folder
+                                       includingPropertiesForKeys:@[NSURLFileSizeKey]
+                                                          options:NSDirectoryEnumerationSkipsHiddenFiles
+                                                            error:NULL];
+            if (found) { [files addObjectsFromArray:found]; }
+        }
         for (NSURL *url in files) {
             NSNumber *size = nil;
             [url getResourceValue:&size forKey:NSURLFileSizeKey error:NULL];
             total += size.unsignedLongLongValue;
         }
-        NSString *text = [NSString stringWithFormat:@"%llu 个视频 · %@", (unsigned long long)files.count, VPFileSize((long long)total)];
+        NSString *text = [NSString stringWithFormat:@"%llu 个项目 · %@", (unsigned long long)files.count, VPFileSize((long long)total)];
         dispatch_async(dispatch_get_main_queue(), ^{
             self.storageText = text;
             [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:3] withRowAnimation:UITableViewRowAnimationNone];

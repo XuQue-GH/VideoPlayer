@@ -354,7 +354,7 @@ static const NSInteger VPAlbumNameMaxLength = 40;
           toAlbumID:(NSString *)albumID
           errorText:(NSString * _Nullable * _Nullable)errorText {
     if (videoKey.length == 0) {
-        if (errorText) { *errorText = @"视频文件名为空。"; }
+        if (errorText) { *errorText = @"项目文件名为空。"; }
         return NO;
     }
     return [self addVideoKeys:@[videoKey] toAlbumID:albumID errorText:errorText];

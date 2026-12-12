@@ -79,6 +79,7 @@
     self.itemKey = item.url.lastPathComponent;
     self.nameLabel.text = item.name;
     self.detailLabel.text = item.subtitleText;
+    self.placeholderIcon.image = [UIImage systemImageNamed:(item.isImage ? @"photo" : @"film")];
     self.thumbnail.image = nil;
     self.placeholderIcon.hidden = NO;
     self.thumbnail.backgroundColor = [VPTheme cardRaised];

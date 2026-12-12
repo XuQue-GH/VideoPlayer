@@ -31,8 +31,8 @@ fi
 VLC_FRAMEWORK="${VLC_FRAMEWORK:-/home/user/vlc-3.3.16/MobileVLCKit.framework}"
 APP_NAME="VideoPlayer"
 DISPLAY_NAME="视频播放器"
-VERSION="1.2.7"
-BUILD_NUMBER="72"
+VERSION="1.3.0"
+BUILD_NUMBER="73"
 
 BUILD_DIR="$ROOT/build"
 OBJ_DIR="$BUILD_DIR/obj"
@@ -84,6 +84,7 @@ echo "==> 链接"
   -framework UniformTypeIdentifiers \
   -framework PhotosUI \
   -framework Photos \
+  -framework ImageIO \
   -framework MobileVLCKit \
   -F "$(dirname "$VLC_FRAMEWORK")" \
   -rpath @executable_path/Frameworks
