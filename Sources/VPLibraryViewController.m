@@ -115,7 +115,7 @@
                                                                 style:UIBarButtonItemStylePlain
                                                                target:self
                                                                action:@selector(openSettings)];
-    UIBarButtonItem *add = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"plus"]
+    UIBarButtonItem *add = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"rectangle.stack.badge.plus"]
                                                            style:UIBarButtonItemStylePlain
                                                           target:self
                                                           action:@selector(createAlbumTapped)];
