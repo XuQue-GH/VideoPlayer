@@ -7,6 +7,7 @@
 #import "VPLog.h"
 #import "VPDetailViewController.h"
 #import "VPDiagnosticsViewController.h"
+#import "VPAlbumsViewController.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import "VPAppDelegate.h"
 
@@ -196,6 +197,12 @@
     self.navigationItem.standardAppearance = appearance;
     self.navigationController.navigationBar.tintColor = [VPTheme accent];
     self.navigationController.navigationBar.prefersLargeTitles = YES;
+
+    UIBarButtonItem *albums = [[UIBarButtonItem alloc] initWithTitle:@"相册"
+                                                               style:UIBarButtonItemStylePlain
+                                                              target:self
+                                                              action:@selector(openAlbums)];
+    self.navigationItem.leftBarButtonItem = albums;
 
     UIBarButtonItem *settings = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"gearshape"]
                                                                 style:UIBarButtonItemStylePlain
@@ -760,6 +767,11 @@
 }
 
 #pragma mark - 排序 / 设置
+
+- (void)openAlbums {
+    VPAlbumsViewController *albums = [[VPAlbumsViewController alloc] initWithNibName:nil bundle:nil];
+    [self.navigationController pushViewController:albums animated:YES];
+}
 
 - (void)diagnosticsTapped {
     VPDiagnosticsViewController *diagnostics = [[VPDiagnosticsViewController alloc] initWithNibName:nil bundle:nil];
