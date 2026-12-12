@@ -6,7 +6,7 @@
 - Bundle ID：`com.personal.videoplayer`
 - 桌面名称：视频播放器
 - 版本：1.3.1 (74)
-- 网络：除「从相册导入」时由系统从 iCloud 下载原片外，App 不自行发起请求、不上传内容、不接统计 / 崩溃 SDK；AirPlay 由系统路由处理，App 不扫描局域网
+- 网络：除「导入相册」时由系统从 iCloud 下载原片外，App 不自行发起请求、不上传内容、不接统计 / 崩溃 SDK；AirPlay 由系统路由处理，App 不扫描局域网
 
 ## 现在能做什么
 

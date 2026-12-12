@@ -88,7 +88,7 @@ typedef NS_ENUM(NSInteger, VPSettingsSwitch) {
         case 3:
             return @"视频和图片保存在本机的「文件 › 我的 iPhone › 视频播放器 › Videos / Images」里，卸载 App 会一起删掉。";
         case 4:
-            return @"除「从相册导入」时由系统从 iCloud 下载原片外，App 不发起任何网络请求，不上传任何内容，不申请本地网络权限，不接统计或崩溃上报。";
+            return @"除「导入相册」时由系统从 iCloud 下载原片外，App 不发起任何网络请求，不上传任何内容，不申请本地网络权限，不接统计或崩溃上报。";
         default:
             return nil;
     }
