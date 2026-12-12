@@ -81,7 +81,7 @@
     self.tableView.backgroundColor = [VPTheme background];
     self.tableView.separatorColor = [VPTheme separator];
     self.tableView.separatorInset = UIEdgeInsetsMake(0, 16, 0, 16);
-    self.tableView.rowHeight = 91;
+    self.tableView.rowHeight = 104;
     self.tableView.dataSource = self;
     self.tableView.delegate = self;
     self.tableView.contentInset = UIEdgeInsetsMake(0, 0, 24, 0);

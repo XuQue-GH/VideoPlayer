@@ -27,7 +27,7 @@
         _thumbnail.contentMode = UIViewContentModeScaleAspectFill;
         _thumbnail.clipsToBounds = YES;
         _thumbnail.backgroundColor = [VPTheme cardRaised];
-        _thumbnail.layer.cornerRadius = 8;
+        _thumbnail.layer.cornerRadius = 10;
         _thumbnail.layer.cornerCurve = kCACornerCurveContinuous;
         _thumbnail.layer.borderWidth = 0.5;
         _thumbnail.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.10].CGColor;
@@ -55,13 +55,13 @@
         [NSLayoutConstraint activateConstraints:@[
             [_thumbnail.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:16],
             [_thumbnail.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor],
-            [_thumbnail.widthAnchor constraintEqualToConstant:104],
-            [_thumbnail.heightAnchor constraintEqualToConstant:59],
+            [_thumbnail.widthAnchor constraintEqualToConstant:72],
+            [_thumbnail.heightAnchor constraintEqualToAnchor:_thumbnail.widthAnchor],
 
             [_placeholderIcon.centerXAnchor constraintEqualToAnchor:_thumbnail.centerXAnchor],
             [_placeholderIcon.centerYAnchor constraintEqualToAnchor:_thumbnail.centerYAnchor],
-            [_placeholderIcon.widthAnchor constraintEqualToConstant:22],
-            [_placeholderIcon.heightAnchor constraintEqualToConstant:22],
+            [_placeholderIcon.widthAnchor constraintEqualToConstant:24],
+            [_placeholderIcon.heightAnchor constraintEqualToConstant:24],
 
             [_nameLabel.leadingAnchor constraintEqualToAnchor:_thumbnail.trailingAnchor constant:14],
             [_nameLabel.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-16],
