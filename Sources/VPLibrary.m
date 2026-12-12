@@ -5,6 +5,37 @@
 #import <CommonCrypto/CommonDigest.h>
 #import <MobileVLCKit/MobileVLCKit.h>
 
+static NSSet<NSString *> *VPSupportedVideoExtensions(void) {
+    static NSSet<NSString *> *extensions = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        extensions = [NSSet setWithArray:@[
+            @"mp4", @"m4v", @"mov", @"qt",
+            @"mkv", @"webm", @"avi", @"flv", @"wmv", @"asf",
+            @"ts", @"m2ts", @"mts", @"mpg", @"mpeg", @"mpe",
+            @"3gp", @"3g2", @"ogv", @"rm", @"rmvb", @"vob", @"divx", @"mxf"
+        ]];
+    });
+    return extensions;
+}
+
+static BOOL VPIsSupportedVideoURL(NSURL *url) {
+    if (!url.isFileURL) { return NO; }
+    NSString *extension = url.pathExtension.lowercaseString;
+    if (extension.length == 0 || ![VPSupportedVideoExtensions() containsObject:extension]) {
+        return NO;
+    }
+
+    NSNumber *isRegular = nil;
+    [url getResourceValue:&isRegular forKey:NSURLIsRegularFileKey error:NULL];
+    if (isRegular && !isRegular.boolValue) { return NO; }
+
+    NSNumber *size = nil;
+    [url getResourceValue:&size forKey:NSURLFileSizeKey error:NULL];
+    if (size && size.longLongValue <= 0) { return NO; }
+    return YES;
+}
+
 @implementation VPVideoItem
 
 - (NSString *)subtitleText {
@@ -150,7 +181,7 @@
 }
 
 - (BOOL)shouldIgnoreURL:(NSURL *)url {
-    return url.pathExtension.length == 0;
+    return !VPIsSupportedVideoURL(url);
 }
 
 - (void)sortItems {
@@ -254,6 +285,11 @@
         NSFileManager *fm = [NSFileManager defaultManager];
         for (NSURL *source in urls) {
             BOOL scoped = [source startAccessingSecurityScopedResource];
+            if (!VPIsSupportedVideoURL(source)) {
+                if (scoped) { [source stopAccessingSecurityScopedResource]; }
+                VPLogLine(@"Import", @"跳过不支持的文件 %@", source.lastPathComponent ?: @"?");
+                continue;
+            }
             NSURL *destination = [self uniqueDestinationForName:source.lastPathComponent];
             NSError *error = nil;
             BOOL ok = NO;

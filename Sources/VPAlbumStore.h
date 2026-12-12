@@ -14,6 +14,10 @@ extern NSString * const VPUnclassifiedAlbumID;
 
 @property (nonatomic, copy, readonly) NSArray<VPAlbum *> *albums;
 
+/// 相册索引损坏时，loadAlbums 会备份原文件并从空列表启动。
+@property (nonatomic, readonly) BOOL didRecoverFromCorruptData;
+@property (nonatomic, strong, readonly, nullable) NSURL *corruptBackupURL;
+
 - (nullable VPAlbum *)createAlbumNamed:(NSString *)name
                              errorText:(NSString * _Nullable * _Nullable)errorText;
 
@@ -29,9 +33,12 @@ extern NSString * const VPUnclassifiedAlbumID;
 
 - (NSArray<NSString *> *)unclassifiedVideoKeysForAllKeys:(NSArray<NSString *> *)allKeys;
 
-- (void)videoDidRenameFromKey:(NSString *)oldKey toKey:(NSString *)newKey;
+- (BOOL)videoDidRenameFromKey:(NSString *)oldKey
+                        toKey:(NSString *)newKey
+                    errorText:(NSString * _Nullable * _Nullable)errorText;
 
-- (void)videoDidDeleteKey:(NSString *)videoKey;
+- (BOOL)videoDidDeleteKey:(NSString *)videoKey
+                errorText:(NSString * _Nullable * _Nullable)errorText;
 
 @end
 

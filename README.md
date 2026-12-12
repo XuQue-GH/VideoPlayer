@@ -1,11 +1,11 @@
-# 视频播放器 1.2.1
+# 视频播放器 1.2.2
 
 一个本地视频播放器，Objective-C + UIKit 写成，播放内核用 MobileVLCKit 3.3.16.3；播放本身完全离线，投屏调用系统 AirPlay。
 面向 iOS 16.0 及以上，未签名 IPA 通过 TrollStore 安装。
 
 - Bundle ID：`com.personal.videoplayer`
 - 桌面名称：视频播放器
-- 版本：1.2.1 (66)
+- 版本：1.2.2 (67)
 - 网络：除「从相册导入」时由系统从 iCloud 下载原片外，App 不自行发起请求、不上传内容、不接统计 / 崩溃 SDK；AirPlay 由系统路由处理，App 不扫描局域网
 
 ## 现在能做什么
@@ -91,7 +91,7 @@ build.sh                     交叉编译脚本
 VLC_FRAMEWORK=/opt/vlc/MobileVLCKit.framework SDK=/path/to/iPhoneOS16.5.sdk bash build.sh
 ```
 
-输出 `视频播放器-1.2.1.ipa`（未签名）。TrollStore 直接安装即可。
+输出 `视频播放器-1.2.2.ipa`（未签名）。TrollStore 直接安装即可。
 
 ## 1.0 没做
 
@@ -100,6 +100,8 @@ VLC_FRAMEWORK=/opt/vlc/MobileVLCKit.framework SDK=/path/to/iPhoneOS16.5.sdk bash
 - A-B 循环、逐帧、GIF 导出、均衡器
 
 ## 版本记录
+
+- 1.2.2 (67) 修复自动下一集在最后一个视频绕回开头；AVPlayer 退出后释放音频会话；相册改名/删除同步失败增加提示与改名回滚；相册索引损坏时提示并支持导出备份；文件导入增加视频格式校验
 
 - 1.2.1 (66) 相册详情与选视频页的视频缩略图改为 72×72 的 1:1 方形，行高同步调整为 104pt
 - 1.2.0 (65) 首页改为两列 1:1 相册网格：不再保留「全部视频」入口；未归入相册的视频自动进入「未分类」，相册封面取最近视频缩略图；新增相册详情、加入/移出视频、重命名和删除同步

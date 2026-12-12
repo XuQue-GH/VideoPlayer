@@ -276,8 +276,15 @@
     [alert addAction:[UIAlertAction actionWithTitle:@"删除" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
         BOOL ok = [[VPLibrary shared] deleteItem:item];
         if (ok) {
-            [[VPAlbumStore shared] videoDidDeleteKey:key];
+            NSString *syncError = nil;
+            BOOL synced = [[VPAlbumStore shared] videoDidDeleteKey:key errorText:&syncError];
             [self reloadAlbumItems];
+            if (!synced) {
+                [self presentAlbumSyncErrorWithTitle:@"相册索引没保存"
+                                             message:[NSString stringWithFormat:
+                                                      @"视频文件已经删除，但相册索引没能保存。%@\n下次启动会自动忽略这个已不存在的视频；如果它仍出现在相册里，重新打开 App 即可。",
+                                                      syncError ?: @"可能是存储空间不足。"]];
+            }
             return;
         }
 
@@ -330,7 +337,23 @@
         }
         NSString *newKey = ext.length > 0 ? [clean stringByAppendingPathExtension:ext] : clean;
         if (newKey.length > 0 && ![newKey isEqualToString:oldKey]) {
-            [[VPAlbumStore shared] videoDidRenameFromKey:oldKey toKey:newKey];
+            NSString *syncError = nil;
+            BOOL synced = [[VPAlbumStore shared] videoDidRenameFromKey:oldKey
+                                                                   toKey:newKey
+                                                               errorText:&syncError];
+            if (!synced) {
+                NSURL *newURL = [[VPLibrary shared].folderURL URLByAppendingPathComponent:newKey isDirectory:NO];
+                VPVideoItem *renamed = [[VPLibrary shared] itemWithURL:newURL];
+                BOOL rolledBack = renamed && [[VPLibrary shared] renameItem:renamed
+                                                                 toBaseName:item.name
+                                                                      error:NULL];
+                [self reloadAlbumItems];
+                NSString *message = rolledBack
+                    ? [NSString stringWithFormat:@"相册索引没能保存，视频已恢复原名。%@", syncError ?: @"可能是存储空间不足。"]
+                    : [NSString stringWithFormat:@"视频已改名为「%@」，但相册索引没能保存。它可能会出现在「未分类」，请重新把它加入相册。%@", newKey, syncError ?: @""];
+                [self presentAlbumSyncErrorWithTitle:@"相册同步失败" message:message];
+                return;
+            }
         }
         [self reloadAlbumItems];
     }]];
@@ -340,6 +363,16 @@
 - (void)presentRenameError:(NSString *)message {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"没法重命名"
+                                                                       message:message
+                                                                preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
+        [self presentViewController:alert animated:YES completion:nil];
+    });
+}
+
+- (void)presentAlbumSyncErrorWithTitle:(NSString *)title message:(NSString *)message {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:title
                                                                        message:message
                                                                 preferredStyle:UIAlertControllerStyleAlert];
         [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];

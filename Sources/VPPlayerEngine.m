@@ -221,6 +221,7 @@ static NSString *VPStatusName(VPPlayerStatus status) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.15 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             __strong typeof(weakSelf) self2 = weakSelf;
             if (!self2 || self2.status != VPPlayerStatusPaused) { return; }
+            if ([UIApplication sharedApplication].applicationState != UIApplicationStateActive) { return; }
             [self2 activateAudio];
             VPLogLine(@"Player", @"暂停后保持音频会话=%@",
                       [AVAudioSession sharedInstance].category ?: @"?");
@@ -403,9 +404,11 @@ static NSString *VPStatusName(VPPlayerStatus status) {
 }
 
 - (void)pauseForBackground {
-    if (!_player.isPlaying) { return; }
-    [_player pause];
-    self.status = VPPlayerStatusPaused;
+    if (self.status == VPPlayerStatusPlaying || self.status == VPPlayerStatusOpening) {
+        [_player pause];
+        self.status = VPPlayerStatusPaused;
+    }
+    [self deactivateAudio];
 }
 
 - (void)reactivateAudio {

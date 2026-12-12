@@ -1213,11 +1213,21 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 
 #pragma mark - 顺序播放
 
-- (void)playNextItem {
-    if (self.items.count <= 1) { return; }
-    NSInteger next = (self.index + 1) % (NSInteger)self.items.count;
+- (BOOL)playNextItemAllowingWrap:(BOOL)allowWrap {
+    if (self.items.count <= 1) { return NO; }
+    NSInteger next = self.index + 1;
+    if (next >= (NSInteger)self.items.count) {
+        if (!allowWrap) { return NO; }
+        next = 0;
+    }
     self.index = next;
     [self reloadCurrentItem];
+    return YES;
+}
+
+- (void)playNextItem {
+    // 手动点「下一个」和「顺序」循环允许从最后一个绕回第一个。
+    [self playNextItemAllowingWrap:YES];
 }
 
 #pragma mark - 引擎装载
@@ -1361,9 +1371,8 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
             BOOL autoNext = YES;
             NSNumber *saved = [[NSUserDefaults standardUserDefaults] objectForKey:@"vp.autoNext"];
             if (saved) { autoNext = saved.boolValue; }
-            if (autoNext && self.items.count > 1) {
-                [self playNextItem];
-            } else {
+            BOOL didAdvance = autoNext ? [self playNextItemAllowingWrap:NO] : NO;
+            if (!didAdvance) {
                 double duration = self.engine.duration > 0 ? self.engine.duration : self.item.duration;
                 [self updateTimeLabelsForCurrentTime:duration duration:duration];
                 self.scrubBar.progress = 1;
@@ -1598,7 +1607,14 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 }
 
 - (void)appWillEnterForeground {
-    [self.engine reactivateAudio];
+    [self reactivateAudioIfNeeded];
+}
+
+- (void)reactivateAudioIfNeeded {
+    VPPlayerStatus status = self.engine.status;
+    if (status == VPPlayerStatusPlaying || status == VPPlayerStatusPaused || status == VPPlayerStatusOpening) {
+        [self.engine reactivateAudio];
+    }
 }
 
 - (void)audioRouteChanged:(NSNotification *)note {
@@ -1627,7 +1643,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
         [self.engine pauseForBackground];
         [self showControlsTemporarily];
     } else {
-        [self.engine reactivateAudio];
+        [self reactivateAudioIfNeeded];
     }
 }
 

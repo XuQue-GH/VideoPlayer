@@ -34,6 +34,7 @@
     BOOL _avStarted;
     BOOL _avUserPaused;
     BOOL _avEnded;
+    BOOL _avAudioActive;
 }
 - (void)setStatus:(VPPlayerStatus)status;
 @end
@@ -115,6 +116,7 @@
         if (_avItem) { [_avItem removeObserver:self forKeyPath:@"status"]; }
     } @catch (NSException *e) { }
     if (_avPlayer) { [_avPlayer pause]; }
+    [self deactivateAudio];
     [_avItem cancelPendingSeeks];
     [_avPlayer replaceCurrentItemWithPlayerItem:nil];
     ((AVPlayerLayer *)_surface.layer).player = nil;
@@ -223,6 +225,7 @@
 - (void)stop {
     _avStarted = NO;
     [_avPlayer pause];
+    [self deactivateAudio];
     [self setStatus:VPPlayerStatusIdle];
 }
 
@@ -320,9 +323,13 @@
 - (BOOL)muted { return _avMuted; }
 
 - (void)pauseForBackground {
-    if (_avPlayer.timeControlStatus == AVPlayerTimeControlStatusPaused) { return; }
-    [_avPlayer pause];
-    [self setStatus:VPPlayerStatusPaused];
+    if (_avPlayer.timeControlStatus != AVPlayerTimeControlStatusPaused) {
+        [_avPlayer pause];
+    }
+    if (_avStatus == VPPlayerStatusPlaying || _avStatus == VPPlayerStatusOpening) {
+        [self setStatus:VPPlayerStatusPaused];
+    }
+    [self deactivateAudio];
 }
 
 - (void)reactivateAudio { [self activateAudio]; }
@@ -332,11 +339,25 @@
     NSError *categoryError = nil;
     NSError *activeError = nil;
     [session setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeMoviePlayback options:0 error:&categoryError];
-    [session setActive:YES error:&activeError];
+    BOOL active = [session setActive:YES error:&activeError];
+    _avAudioActive = active;
     if (categoryError || activeError) {
         VPLogLine(@"Player", @"音频会话异常 category=%@ active=%@",
                   categoryError.localizedDescription ?: @"ok",
                   activeError.localizedDescription ?: @"ok");
+    }
+}
+
+- (void)deactivateAudio {
+    if (!_avAudioActive) { return; }
+    NSError *error = nil;
+    BOOL ok = [[AVAudioSession sharedInstance] setActive:NO
+                                              withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation
+                                                    error:&error];
+    if (ok) {
+        _avAudioActive = NO;
+    } else {
+        VPLogLine(@"Player", @"释放音频会话失败：%@", error.localizedDescription ?: @"未知错误");
     }
 }
 

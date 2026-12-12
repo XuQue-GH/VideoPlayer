@@ -32,6 +32,7 @@
 @property (nonatomic, strong, nullable) VPPhotoImporter *photoImporter;
 @property (nonatomic) BOOL importCancelling;
 @property (nonatomic) NSInteger importLoadingToken;
+@property (nonatomic) BOOL didShowAlbumRecoveryAlert;
 @end
 
 @implementation VPLibraryViewController
@@ -75,6 +76,8 @@
         NSArray<NSURL *> *urls = [pending copy];
         [pending removeAllObjects];
         [self handleImportURLs:urls move:YES];
+    } else {
+        [self presentAlbumRecoveryIfNeeded];
     }
 }
 
@@ -271,6 +274,43 @@
     BOOL empty = self.displayAlbums.count == 0;
     self.emptyView.hidden = !empty;
     self.collectionView.hidden = empty;
+}
+
+- (void)presentAlbumRecoveryIfNeeded {
+    if (self.didShowAlbumRecoveryAlert) { return; }
+    VPAlbumStore *store = [VPAlbumStore shared];
+    if (!store.didRecoverFromCorruptData) { return; }
+    if (self.presentedViewController || !self.importOverlay.hidden) { return; }
+
+    self.didShowAlbumRecoveryAlert = YES;
+    NSURL *backupURL = store.corruptBackupURL;
+    BOOL hasBackup = backupURL && [[NSFileManager defaultManager] fileExistsAtPath:backupURL.path];
+
+    NSString *message;
+    if (hasBackup) {
+        message = @"原来的相册索引无法读取，App 已把损坏文件备份，并以空相册启动。\n\n视频文件本身还在 Videos 文件夹，不会被删除；你可以重新建相册并把视频加回去。";
+    } else {
+        message = @"原来的相册索引无法读取，也没能完成备份，App 已从空相册启动。\n\n视频文件本身还在 Videos 文件夹，不会被删除；你可以重新建相册并把视频加回去。";
+    }
+
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"相册索引损坏"
+                                                                   message:message
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    if (hasBackup) {
+        __weak typeof(self) weakSelf = self;
+        [alert addAction:[UIAlertAction actionWithTitle:@"导出损坏备份" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                __strong typeof(weakSelf) self = weakSelf;
+                if (!self) { return; }
+                UIActivityViewController *share = [[UIActivityViewController alloc] initWithActivityItems:@[backupURL]
+                                                                                  applicationActivities:nil];
+                [self presentViewController:share animated:YES completion:nil];
+            });
+        }]];
+    }
+    [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+    VPLogLine(@"Albums", @"已提示相册索引损坏，备份=%@", hasBackup ? backupURL.lastPathComponent : @"无");
 }
 
 - (nullable VPVideoItem *)coverItemForAlbum:(VPAlbum *)album visibleCount:(NSUInteger *)visibleCount {
@@ -521,8 +561,16 @@
 }
 
 - (void)importFromFiles {
+    NSMutableArray<UTType *> *types = [NSMutableArray arrayWithObjects:UTTypeMovie, UTTypeVideo, nil];
+    // Info.plist 里声明了 MKV/WebM 的导入类型；这里显式补上，避免不同系统的
+    // UTType 数据库对自定义扩展名识别不一致。
+    for (NSString *identifier in @[@"com.videolan.mkv", @"org.webmproject.webm",
+                                   @"public.avi", @"public.mpeg", @"public.mpeg-2-transport-stream"]) {
+        UTType *type = [UTType typeWithIdentifier:identifier];
+        if (type && ![types containsObject:type]) { [types addObject:type]; }
+    }
     UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
-                                              initForOpeningContentTypes:@[UTTypeMovie, UTTypeVideo, UTTypeData]
+                                              initForOpeningContentTypes:types
                                               asCopy:YES];
     picker.delegate = self;
     picker.allowsMultipleSelection = YES;
@@ -633,6 +681,8 @@
         [self reloadAlbums];
         if (added.count > 0) {
             [self playItem:added.firstObject];
+        } else {
+            [self presentImportRejectedAlert];
         }
     }];
 }
@@ -673,11 +723,26 @@
                    cancellable:NO];
 }
 
+- (void)presentImportRejectedAlert {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"没有可导入的视频"
+                                                                       message:@"所选文件不是支持的视频格式，或文件读取失败。支持 MP4、MOV、MKV、WebM、AVI 等常见视频格式。"
+                                                                preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
+        [self presentViewController:alert animated:YES completion:nil];
+    });
+}
+
 - (void)endImport {
     self.importOverlay.hidden = YES;
     [self.importSpinner stopAnimating];
     self.importCancelling = NO;
     [self setNavButtonsEnabled:YES];
+
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [weakSelf presentAlbumRecoveryIfNeeded];
+    });
 }
 
 - (void)handleImportNotification:(NSNotification *)note {
@@ -696,6 +761,8 @@
         [self reloadAlbums];
         if (added.count > 0) {
             [self playItem:added.firstObject];
+        } else {
+            [self presentImportRejectedAlert];
         }
     }];
 }

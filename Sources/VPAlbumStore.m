@@ -13,6 +13,8 @@ static const NSInteger VPAlbumNameMaxLength = 40;
 @property (nonatomic, strong) NSURL *fileURL;
 @property (nonatomic, strong) NSMutableArray<VPAlbum *> *mutableAlbums;
 @property (nonatomic) BOOL loaded;
+@property (nonatomic, readwrite) BOOL didRecoverFromCorruptData;
+@property (nonatomic, strong, readwrite, nullable) NSURL *corruptBackupURL;
 @end
 
 @implementation VPAlbumStore
@@ -105,7 +107,8 @@ static const NSInteger VPAlbumNameMaxLength = 40;
     NSArray *rawAlbums = [root isKindOfClass:[NSDictionary class]] ? root[@"albums"] : nil;
     if (![root isKindOfClass:[NSDictionary class]] || ![rawAlbums isKindOfClass:[NSArray class]]) {
         VPLogLine(@"Albums", @"相册数据格式损坏，备份后从空列表开始");
-        [self backupCorruptFile];
+        self.didRecoverFromCorruptData = YES;
+        self.corruptBackupURL = [self backupCorruptFile];
         return;
     }
 
@@ -143,9 +146,9 @@ static const NSInteger VPAlbumNameMaxLength = 40;
     return YES;
 }
 
-- (void)backupCorruptFile {
+- (nullable NSURL *)backupCorruptFile {
     NSFileManager *fm = [NSFileManager defaultManager];
-    if (![fm fileExistsAtPath:self.fileURL.path]) { return; }
+    if (![fm fileExistsAtPath:self.fileURL.path]) { return nil; }
 
     NSDateFormatter *formatter = [[NSDateFormatter alloc] init];
     formatter.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
@@ -158,7 +161,10 @@ static const NSInteger VPAlbumNameMaxLength = 40;
     BOOL ok = [fm moveItemAtURL:self.fileURL toURL:backupURL error:&error];
     if (!ok) {
         VPLogLine(@"Albums", @"备份损坏文件失败：%@", error.localizedDescription ?: @"未知错误");
+        return nil;
     }
+    VPLogLine(@"Albums", @"损坏文件已备份到 %@", backupURL.lastPathComponent);
+    return backupURL;
 }
 
 #pragma mark - 新建相册
@@ -314,8 +320,10 @@ static const NSInteger VPAlbumNameMaxLength = 40;
     return result;
 }
 
-- (void)videoDidRenameFromKey:(NSString *)oldKey toKey:(NSString *)newKey {
-    if (oldKey.length == 0 || newKey.length == 0 || [oldKey isEqualToString:newKey]) { return; }
+- (BOOL)videoDidRenameFromKey:(NSString *)oldKey
+                        toKey:(NSString *)newKey
+                    errorText:(NSString * _Nullable * _Nullable)errorText {
+    if (oldKey.length == 0 || newKey.length == 0 || [oldKey isEqualToString:newKey]) { return YES; }
     if (!self.loaded) { [self loadAlbums]; }
 
     NSMutableArray<VPAlbum *> *changedAlbums = [NSMutableArray array];
@@ -329,21 +337,24 @@ static const NSInteger VPAlbumNameMaxLength = 40;
         keys[index] = newKey;
         album.videoKeys = [keys copy];
     }
-    if (changedAlbums.count == 0) { return; }
+    if (changedAlbums.count == 0) { return YES; }
 
-    NSString *errorText = nil;
-    if (![self saveAlbumsWithErrorText:&errorText]) {
+    NSString *saveError = nil;
+    if (![self saveAlbumsWithErrorText:&saveError]) {
         for (NSUInteger i = 0; i < changedAlbums.count; i++) {
             changedAlbums[i].videoKeys = oldKeysList[i];
         }
-        VPLogLine(@"Albums", @"视频改名后同步相册失败，已回滚：%@", errorText ?: @"未知错误");
-        return;
+        VPLogLine(@"Albums", @"视频改名后同步相册失败，已回滚：%@", saveError ?: @"未知错误");
+        if (errorText) { *errorText = saveError ?: @"相册保存失败，请稍后再试。"; }
+        return NO;
     }
     [[NSNotificationCenter defaultCenter] postNotificationName:VPAlbumStoreDidChangeNotification object:self];
+    return YES;
 }
 
-- (void)videoDidDeleteKey:(NSString *)videoKey {
-    if (videoKey.length == 0) { return; }
+- (BOOL)videoDidDeleteKey:(NSString *)videoKey
+                errorText:(NSString * _Nullable * _Nullable)errorText {
+    if (videoKey.length == 0) { return YES; }
     if (!self.loaded) { [self loadAlbums]; }
 
     NSMutableArray<VPAlbum *> *changedAlbums = [NSMutableArray array];
@@ -356,17 +367,19 @@ static const NSInteger VPAlbumNameMaxLength = 40;
         [keys removeObject:videoKey];
         album.videoKeys = [keys copy];
     }
-    if (changedAlbums.count == 0) { return; }
+    if (changedAlbums.count == 0) { return YES; }
 
-    NSString *errorText = nil;
-    if (![self saveAlbumsWithErrorText:&errorText]) {
+    NSString *saveError = nil;
+    if (![self saveAlbumsWithErrorText:&saveError]) {
         for (NSUInteger i = 0; i < changedAlbums.count; i++) {
             changedAlbums[i].videoKeys = oldKeysList[i];
         }
-        VPLogLine(@"Albums", @"视频删除后同步相册失败，已回滚：%@", errorText ?: @"未知错误");
-        return;
+        VPLogLine(@"Albums", @"视频删除后同步相册失败，已回滚：%@", saveError ?: @"未知错误");
+        if (errorText) { *errorText = saveError ?: @"相册保存失败，请稍后再试。"; }
+        return NO;
     }
     [[NSNotificationCenter defaultCenter] postNotificationName:VPAlbumStoreDidChangeNotification object:self];
+    return YES;
 }
 
 @end
