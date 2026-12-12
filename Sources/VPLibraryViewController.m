@@ -62,6 +62,10 @@
                                              selector:@selector(handleImportNotification:)
                                                  name:@"VPImportExternalFiles"
                                                object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(libraryDidReload:)
+                                                 name:VPLibraryDidReloadNotification
+                                               object:nil];
 }
 
 - (void)dealloc {
@@ -325,6 +329,10 @@
     }
     if (visibleCount) { *visibleCount = count; }
     return best;
+}
+
+- (void)libraryDidReload:(NSNotification *)note {
+    [self reloadAlbums];
 }
 
 - (void)albumsChanged:(NSNotification *)note {

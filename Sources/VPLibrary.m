@@ -5,6 +5,8 @@
 #import <CommonCrypto/CommonDigest.h>
 #import <MobileVLCKit/MobileVLCKit.h>
 
+NSNotificationName const VPLibraryDidReloadNotification = @"VPLibraryDidReloadNotification";
+
 static NSSet<NSString *> *VPSupportedVideoExtensions(void) {
     static NSSet<NSString *> *extensions = nil;
     static dispatch_once_t onceToken;
@@ -94,8 +96,11 @@ static BOOL VPIsSupportedVideoURL(NSURL *url) {
 @property (nonatomic, strong) NSURL *thumbFolderURL;
 @property (nonatomic, strong) dispatch_queue_t workQueue;
 @property (nonatomic, strong) NSMutableSet<VPVLCThumbnailRequest *> *activeThumbRequests;
+@property (nonatomic) NSInteger reloadGeneration;
+@property (nonatomic, strong) NSMutableArray<void (^)(void)> *pendingReloadCompletions;
 
 - (void)finishDurationProbeForKey:(NSString *)key url:(NSURL *)url seconds:(double)seconds;
+- (NSArray<VPVideoItem *> *)scanItemsWithDurationSnapshot:(NSDictionary<NSString *, NSNumber *> *)durations;
 @end
 
 @implementation VPLibrary
@@ -119,6 +124,8 @@ static BOOL VPIsSupportedVideoURL(NSURL *url) {
         _activeDurationProbes = [NSMutableSet set];
         _workQueue = dispatch_queue_create("com.personal.videoplayer.library", DISPATCH_QUEUE_SERIAL);
         _activeThumbRequests = [NSMutableSet set];
+        _reloadGeneration = 0;
+        _pendingReloadCompletions = [NSMutableArray array];
 
         NSFileManager *fm = [NSFileManager defaultManager];
         NSURL *documents = [fm URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
@@ -129,8 +136,8 @@ static BOOL VPIsSupportedVideoURL(NSURL *url) {
         _thumbFolderURL = [caches URLByAppendingPathComponent:@"VPLibrary/thumbs" isDirectory:YES];
         [fm createDirectoryAtURL:_thumbFolderURL withIntermediateDirectories:YES attributes:nil error:NULL];
 
-        NSInteger savedSort = [[NSUserDefaults standardUserDefaults] integerForKey:@"vp.sortMode"];
-        _sortMode = (VPSortMode)savedSort;
+        // 列表固定按修改时间倒序，早期版本的排序开关已全部下线，顺手清掉旧偏好。
+        [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"vp.sortMode"];
 
         [self loadDurationCache];
         [self reload];
@@ -140,13 +147,51 @@ static BOOL VPIsSupportedVideoURL(NSURL *url) {
 
 #pragma mark - 列表
 
-- (void)setSortMode:(VPSortMode)sortMode {
-    _sortMode = sortMode;
-    [[NSUserDefaults standardUserDefaults] setInteger:sortMode forKey:@"vp.sortMode"];
-    [self sortItems];
+- (void)reload {
+    [self reloadWithCompletion:nil];
 }
 
-- (void)reload {
+- (void)reloadWithCompletion:(void (^)(void))completion {
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self reloadWithCompletion:completion];
+        });
+        return;
+    }
+
+    if (completion) {
+        [self.pendingReloadCompletions addObject:[completion copy]];
+    }
+    self.reloadGeneration += 1;
+    NSInteger generation = self.reloadGeneration;
+    NSDictionary<NSString *, NSNumber *> *durationSnapshot = [self.durationCache copy];
+
+    dispatch_async(self.workQueue, ^{
+        NSArray<VPVideoItem *> *found = [self scanItemsWithDurationSnapshot:durationSnapshot];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (generation != self.reloadGeneration) {
+                // 后面还有一次更新的扫描；这次结果直接丢掉，别让旧列表覆盖新列表。
+                // 所有等待中的 completion 都由最新一轮统一回调。
+                return;
+            }
+            self.items = found;
+            VPLogLine(@"Library", @"扫描完成 %lu 个视频", (unsigned long)found.count);
+            for (VPVideoItem *item in found) {
+                if (item.duration <= 0) { [self probeDurationForItem:item]; }
+            }
+            [[NSNotificationCenter defaultCenter] postNotificationName:VPLibraryDidReloadNotification object:self];
+
+            NSArray<void (^)(void)> *callbacks = [self.pendingReloadCompletions copy];
+            [self.pendingReloadCompletions removeAllObjects];
+            for (void (^callback)(void) in callbacks) {
+                callback();
+            }
+        });
+    });
+}
+
+/// 纯后台扫描：只读文件系统和传入的时长快照，不碰 self.items / 主线程 UI。
+- (NSArray<VPVideoItem *> *)scanItemsWithDurationSnapshot:(NSDictionary<NSString *, NSNumber *> *)durations {
     NSFileManager *fm = [NSFileManager defaultManager];
     NSArray<NSURLResourceKey> *keys = @[NSURLIsRegularFileKey, NSURLFileSizeKey, NSURLContentModificationDateKey];
     NSArray<NSURL *> *urls = [fm contentsOfDirectoryAtURL:self.folderURL
@@ -158,7 +203,7 @@ static BOOL VPIsSupportedVideoURL(NSURL *url) {
         NSNumber *isRegular = nil;
         [url getResourceValue:&isRegular forKey:NSURLIsRegularFileKey error:NULL];
         if (!isRegular.boolValue) { continue; }
-        if ([self shouldIgnoreURL:url]) { continue; }
+        if (!VPIsSupportedVideoURL(url)) { continue; }
 
         VPVideoItem *item = [VPVideoItem new];
         item.url = url;
@@ -171,41 +216,17 @@ static BOOL VPIsSupportedVideoURL(NSURL *url) {
         [url getResourceValue:&modified forKey:NSURLContentModificationDateKey error:NULL];
         item.modifiedAt = modified;
 
-        NSNumber *cached = self.durationCache[[self cacheKeyForURL:url]];
-        if (cached.doubleValue > 0) {
-            item.duration = cached.doubleValue;
-        } else {
-            [self probeDurationForItem:item];
-        }
+        NSNumber *cached = durations[[self cacheKeyForURL:url]];
+        if (cached.doubleValue > 0) { item.duration = cached.doubleValue; }
         [found addObject:item];
     }
-    self.items = found;
-    [self sortItems];
-    VPLogLine(@"Library", @"扫描完成 %lu 个视频", (unsigned long)found.count);
-}
 
-- (BOOL)shouldIgnoreURL:(NSURL *)url {
-    return !VPIsSupportedVideoURL(url);
-}
-
-- (void)sortItems {
-    NSArray<VPVideoItem *> *sorted = [self.items sortedArrayUsingComparator:^NSComparisonResult(VPVideoItem *a, VPVideoItem *b) {
-        switch (self.sortMode) {
-            case VPSortModeName:
-                return [a.name localizedStandardCompare:b.name];
-            case VPSortModeDuration:
-                return a.duration > b.duration ? NSOrderedAscending : (a.duration < b.duration ? NSOrderedDescending : NSOrderedSame);
-            case VPSortModeSize:
-                return a.byteCount > b.byteCount ? NSOrderedAscending : (a.byteCount < b.byteCount ? NSOrderedDescending : NSOrderedSame);
-            case VPSortModeRecent:
-            default: {
-                NSDate *da = a.modifiedAt ?: [NSDate distantPast];
-                NSDate *db = b.modifiedAt ?: [NSDate distantPast];
-                return [db compare:da];
-            }
-        }
+    [found sortUsingComparator:^NSComparisonResult(VPVideoItem *a, VPVideoItem *b) {
+        NSDate *da = a.modifiedAt ?: [NSDate distantPast];
+        NSDate *db = b.modifiedAt ?: [NSDate distantPast];
+        return [db compare:da];
     }];
-    self.items = sorted;
+    return found;
 }
 
 - (VPVideoItem *)itemWithURL:(NSURL *)url {
@@ -337,13 +358,14 @@ static BOOL VPIsSupportedVideoURL(NSURL *url) {
         }
         VPLogLine(@"Import", @"文件导入结束，成功 %lu / %lu", (unsigned long)copied.count, (unsigned long)urls.count);
         dispatch_async(dispatch_get_main_queue(), ^{
-            [self reload];
-            NSMutableArray<VPVideoItem *> *added = [NSMutableArray array];
-            for (NSURL *url in copied) {
-                VPVideoItem *item = [self itemWithURL:url];
-                if (item) { [added addObject:item]; }
-            }
-            if (completion) { completion(added); }
+            [self reloadWithCompletion:^{
+                NSMutableArray<VPVideoItem *> *added = [NSMutableArray array];
+                for (NSURL *url in copied) {
+                    VPVideoItem *item = [self itemWithURL:url];
+                    if (item) { [added addObject:item]; }
+                }
+                if (completion) { completion(added); }
+            }];
         });
     });
 }
@@ -373,6 +395,17 @@ static BOOL VPIsSupportedVideoURL(NSURL *url) {
     if (ok) {
         [self.thumbCache removeObjectForKey:[self thumbKeyForItem:item]];
         [[NSFileManager defaultManager] removeItemAtURL:[self thumbURLForItem:item] error:NULL];
+
+        // 先从内存列表移除，调用方紧接着刷新 UI 时不会短暂显示已删除的行；完整扫描随后在后台校准。
+        // 按路径比对而不是对象指针：后台扫描可能刚换过一轮 VPVideoItem 对象。
+        NSMutableArray<VPVideoItem *> *remaining = [NSMutableArray array];
+        for (VPVideoItem *candidate in self.items) {
+            if (![candidate.url.path isEqualToString:item.url.path]) {
+                [remaining addObject:candidate];
+            }
+        }
+        self.items = remaining;
+        [[NSNotificationCenter defaultCenter] postNotificationName:VPLibraryDidReloadNotification object:self];
         [self reload];
     }
     return ok;
@@ -470,7 +503,24 @@ static BOOL VPRenameFail(NSString **errorText, NSString *reason) {
         [fm moveItemAtURL:oldThumbURL toURL:newThumbURL error:NULL];
     }
 
+    NSDate *modified = nil;
+    [newURL getResourceValue:&modified forKey:NSURLContentModificationDateKey error:NULL];
+    // 后台扫描可能已经换过列表对象；按旧路径把当前列表里的同一文件一起更新，
+    // 保证紧接着的 itemWithURL: 和 UI 刷新拿到的都是新名字。
+    for (VPVideoItem *candidate in self.items) {
+        if (![candidate.url.path isEqualToString:oldURL.path]) { continue; }
+        candidate.url = newURL;
+        candidate.name = newURL.lastPathComponent.stringByDeletingPathExtension;
+        candidate.fileExtension = newURL.pathExtension;
+        if (modified) { candidate.modifiedAt = modified; }
+    }
+    item.url = newURL;
+    item.name = newURL.lastPathComponent.stringByDeletingPathExtension;
+    item.fileExtension = newURL.pathExtension;
+    if (modified) { item.modifiedAt = modified; }
+
     VPLogLine(@"LibraryUI", @"重命名 %@ -> %@", oldName, newName);
+    [[NSNotificationCenter defaultCenter] postNotificationName:VPLibraryDidReloadNotification object:self];
     [self reload];
     return YES;
 }

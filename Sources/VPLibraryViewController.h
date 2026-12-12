@@ -3,7 +3,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-/// 视频库：导航栏大标题、列表、导入、排序、设置入口。
+/// 视频库：导航栏大标题、列表、导入、设置入口。
 @interface VPLibraryViewController : UIViewController
 
 - (void)playItem:(VPVideoItem *)item;

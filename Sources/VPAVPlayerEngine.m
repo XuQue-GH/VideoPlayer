@@ -126,16 +126,28 @@
 }
 
 - (void)refreshVideoSize {
-    AVAssetTrack *track = [_avAsset tracksWithMediaType:AVMediaTypeVideo].firstObject;
-    if (!track) { return; }
-    CGSize natural = track.naturalSize;
-    CGAffineTransform transform = track.preferredTransform;
-    CGRect rect = CGRectApplyAffineTransform(CGRectMake(0, 0, natural.width, natural.height), transform);
-    _avVideoWidth = fabs(rect.size.width);
-    _avVideoHeight = fabs(rect.size.height);
-    if (_avVideoHeight > 0) {
-        VPLogLine(@"Player", @"画面(AV) %.0f×%.0f", _avVideoWidth, _avVideoHeight);
-    }
+    AVURLAsset *asset = _avAsset;
+    if (!asset) { return; }
+    // 读轨道可能阻塞主线程；后台读完再回主线程更新尺寸和画面适配。
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        AVAssetTrack *track = [asset tracksWithMediaType:AVMediaTypeVideo].firstObject;
+        if (!track) { return; }
+        CGSize natural = track.naturalSize;
+        CGAffineTransform transform = track.preferredTransform;
+        CGRect rect = CGRectApplyAffineTransform(CGRectMake(0, 0, natural.width, natural.height), transform);
+        CGFloat width = fabs(rect.size.width);
+        CGFloat height = fabs(rect.size.height);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (asset != self->_avAsset) { return; }
+            self->_avVideoWidth = width;
+            self->_avVideoHeight = height;
+            if (height > 0) {
+                VPLogLine(@"Player", @"画面(AV) %.0f×%.0f", width, height);
+            }
+            [self applyFitMode];
+            if (self.onStatusChange) { self.onStatusChange(); }
+        });
+    });
 }
 
 #pragma mark - 画面

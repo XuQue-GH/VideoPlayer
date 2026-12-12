@@ -40,7 +40,7 @@ typedef NS_ENUM(NSInteger, VPFitMode) {
 
 - (void)loadURL:(NSURL *)url;
 
-/// 把播放器交给后台线程回收：MKV 在主线程释放会卡住，预览播放器同理。
+/// 把播放器交给后台线程回收：MKV 在主线程释放会卡住，其他重解码器同理。
 + (void)retirePlayer:(VLCMediaPlayer *)player;
 
 - (instancetype)initWithURL:(NSURL *)url;

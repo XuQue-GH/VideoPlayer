@@ -2,12 +2,8 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-typedef NS_ENUM(NSInteger, VPSortMode) {
-    VPSortModeRecent = 0,   // 最近添加
-    VPSortModeName,         // 名称
-    VPSortModeDuration,     // 时长
-    VPSortModeSize          // 大小
-};
+/// 目录扫描完成、items 已更新（主线程发出）。
+FOUNDATION_EXPORT NSNotificationName const VPLibraryDidReloadNotification;
 
 @interface VPVideoItem : NSObject
 
@@ -30,9 +26,10 @@ typedef NS_ENUM(NSInteger, VPSortMode) {
 
 @property (nonatomic, readonly) NSURL *folderURL;
 @property (nonatomic, readonly) NSArray<VPVideoItem *> *items;
-@property (nonatomic) VPSortMode sortMode;
 
+/// 后台扫描 Documents/Videos，完成后回主线程更新 items。
 - (void)reload;
+- (void)reloadWithCompletion:(void (^ _Nullable)(void))completion;
 
 /// 导入外部文件（会复制到沙盒，自动处理重名）。completion 回到主线程。
 - (void)importURLs:(NSArray<NSURL *> *)urls

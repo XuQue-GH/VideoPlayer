@@ -24,6 +24,8 @@
     NSDate *_resumeStartedAt;
     BOOL _loggedResumeLatency;
     __weak UIView *_drawableView;
+    float _lastAppliedScaleFactor;
+    BOOL _hasAppliedScaleFactor;
 }
 
 /// 关闭播放页时不能在主线程释放 VLCMediaPlayer（MKV 会卡住主线程被看门狗杀掉），
@@ -81,6 +83,7 @@
     _lastPosition = 0;
     _wasPlaying = NO;
     _timeLockUntil = nil;
+    _hasAppliedScaleFactor = NO;
     self.duration = 0;
     self.currentTime = 0;
     _player.media = [self freshMedia];
@@ -362,27 +365,29 @@ static NSString *VPStatusName(VPPlayerStatus status) {
 - (void)applyFitMode {
     UIView *view = _drawableView;
     CGSize size = _player.videoSize;
-    if (!view || size.width <= 0 || size.height <= 0) {
-        _player.scaleFactor = 0;
-        return;
+    float target = 0;
+
+    if (view && size.width > 0 && size.height > 0) {
+        VPFitMode mode = self.fitMode;
+        if (mode == VPFitModeAuto) {
+            // HIG：2:1 ~ 2.40:1 的宽银幕片源用填充更自然，其余保持完整画面。
+            double ratio = size.width / size.height;
+            mode = (ratio >= 2.0 && ratio <= 2.40) ? VPFitModeFill : VPFitModeFit;
+        }
+
+        if (mode == VPFitModeFill) {
+            CGFloat scale = view.window.screen.scale ?: [UIScreen mainScreen].scale;
+            CGFloat widthScale = (view.bounds.size.width * scale) / size.width;
+            CGFloat heightScale = (view.bounds.size.height * scale) / size.height;
+            target = (float)MAX(widthScale, heightScale);
+        }
     }
 
-    VPFitMode mode = self.fitMode;
-    if (mode == VPFitModeAuto) {
-        // HIG：2:1 ~ 2.40:1 的宽银幕片源用填充更自然，其余保持完整画面。
-        double ratio = size.width / size.height;
-        mode = (ratio >= 2.0 && ratio <= 2.40) ? VPFitModeFill : VPFitModeFit;
-    }
-
-    if (mode == VPFitModeFit) {
-        _player.scaleFactor = 0;
-        return;
-    }
-
-    CGFloat scale = view.window.screen.scale ?: [UIScreen mainScreen].scale;
-    CGFloat widthScale = (view.bounds.size.width * scale) / size.width;
-    CGFloat heightScale = (view.bounds.size.height * scale) / size.height;
-    _player.scaleFactor = (float)MAX(widthScale, heightScale);
+    // tick 每 0.25 秒调用一次；只有目标值真的变了才碰 VLC，避免反复重设 scaleFactor 触发重绘。
+    if (_hasAppliedScaleFactor && fabsf(_lastAppliedScaleFactor - target) < 0.001f) { return; }
+    _lastAppliedScaleFactor = target;
+    _hasAppliedScaleFactor = YES;
+    _player.scaleFactor = target;
 }
 
 #pragma mark - 音频会话

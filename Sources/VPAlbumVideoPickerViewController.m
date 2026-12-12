@@ -54,6 +54,19 @@
     [self buildTableView];
     [self buildEmptyLabel];
     [self applyNavBarAppearance];
+
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(libraryDidReload:)
+                                                 name:VPLibraryDidReloadNotification
+                                               object:nil];
+}
+
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
+- (void)libraryDidReload:(NSNotification *)note {
+    [self reloadAvailableItems];
 }
 
 - (void)viewWillAppear:(BOOL)animated {

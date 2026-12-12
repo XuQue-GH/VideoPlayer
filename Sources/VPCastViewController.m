@@ -1,9 +1,7 @@
 #import "VPCastViewController.h"
 #import <AVKit/AVKit.h>
 
-@implementation VPCastViewController {
-    AVRoutePickerView *_routePicker;
-}
+@implementation VPCastViewController
 
 - (void)viewDidLoad {
     [super viewDidLoad];
@@ -27,7 +25,6 @@
     picker.activeTintColor = [UIColor systemBlueColor];
     picker.prioritizesVideoDevices = YES;
     [card addSubview:picker];
-    _routePicker = picker;
 
     UILabel *titleLabel = [[UILabel alloc] init];
     titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
@@ -49,22 +46,9 @@
         [card.heightAnchor constraintGreaterThanOrEqualToConstant:64]
     ]];
 
-    // 整张卡片都可点，但弹出的仍然是系统 AirPlay 设备面板。
-    // AVRoutePickerView 没有公开的 present 方法，所以由覆盖层把点击转给它的内部按钮；
-    // 这样不用自绘设备列表，也不会只剩右侧 48pt 图标能点。
-    UIButton *tapArea = [UIButton buttonWithType:UIButtonTypeCustom];
-    tapArea.translatesAutoresizingMaskIntoConstraints = NO;
-    tapArea.backgroundColor = [UIColor clearColor];
-    [tapArea addTarget:self action:@selector(cardTapped) forControlEvents:UIControlEventTouchUpInside];
-    [card addSubview:tapArea];
-    [NSLayoutConstraint activateConstraints:@[
-        [tapArea.leadingAnchor constraintEqualToAnchor:card.leadingAnchor],
-        [tapArea.trailingAnchor constraintEqualToAnchor:card.trailingAnchor],
-        [tapArea.topAnchor constraintEqualToAnchor:card.topAnchor],
-        [tapArea.bottomAnchor constraintEqualToAnchor:card.bottomAnchor]
-    ]];
-
-    // 面板只保留设备卡片，不再显示任何操作说明文字，避免多余注释。
+    // 只用公开 API：AVRoutePickerView 自己就是系统 AirPlay 按钮（48×48，满足 44pt 最小点击区）。
+    // Apple 没有公开的 programmatic present 接口，因此不再用透明按钮转发点击，
+    // 避免依赖 AVRoutePickerView 的私有子视图结构。
     UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[card]];
     stack.translatesAutoresizingMaskIntoConstraints = NO;
     stack.axis = UILayoutConstraintAxisVertical;
@@ -77,24 +61,6 @@
         [stack.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-24],
         [stack.topAnchor constraintEqualToAnchor:safe.topAnchor constant:24]
     ]];
-}
-
-- (void)cardTapped {
-    UIControl *routeControl = [self routeControlInView:_routePicker];
-    if (routeControl) {
-        [routeControl sendActionsForControlEvents:UIControlEventTouchUpInside];
-    }
-}
-
-- (UIControl *)routeControlInView:(UIView *)view {
-    for (UIView *subview in view.subviews) {
-        if ([subview isKindOfClass:[UIControl class]]) {
-            return (UIControl *)subview;
-        }
-        UIControl *nested = [self routeControlInView:subview];
-        if (nested) { return nested; }
-    }
-    return nil;
 }
 
 - (void)doneTapped {

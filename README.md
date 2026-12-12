@@ -1,11 +1,11 @@
-# 视频播放器 1.2.4
+# 视频播放器 1.2.5
 
 一个本地视频播放器，Objective-C + UIKit 写成，播放内核用 MobileVLCKit 3.3.16.3；播放本身完全离线，投屏调用系统 AirPlay。
 面向 iOS 16.0 及以上，未签名 IPA 通过 TrollStore 安装。
 
 - Bundle ID：`com.personal.videoplayer`
 - 桌面名称：视频播放器
-- 版本：1.2.4 (69)
+- 版本：1.2.5 (70)
 - 网络：除「从相册导入」时由系统从 iCloud 下载原片外，App 不自行发起请求、不上传内容、不接统计 / 崩溃 SDK；AirPlay 由系统路由处理，App 不扫描局域网
 
 ## 现在能做什么
@@ -93,7 +93,7 @@ build.sh                     交叉编译脚本
 VLC_FRAMEWORK=/opt/vlc/MobileVLCKit.framework SDK=/path/to/iPhoneOS16.5.sdk bash build.sh
 ```
 
-输出 `视频播放器-1.2.4.ipa`（未签名）。TrollStore 直接安装即可。
+输出 `视频播放器-1.2.5.ipa`（未签名）。TrollStore 直接安装即可。
 
 ## 1.0 没做
 
@@ -102,6 +102,8 @@ VLC_FRAMEWORK=/opt/vlc/MobileVLCKit.framework SDK=/path/to/iPhoneOS16.5.sdk bash
 - A-B 循环、逐帧、GIF 导出、均衡器
 
 ## 版本记录
+
+- 1.2.5 (70) 诊断日志正文 10pt → 12pt；移除常驻预览播放器死代码、`next.tag=991` 和永远返回 YES 的手势代理；VLC 画面适配只在目标值变化时写 `scaleFactor`；AV 引擎预检和视频轨道读取移到后台；视频库目录扫描改到后台串行队列，完成后主线程更新并发通知，导入/删除/重命名等待最新一轮结果；投屏页只保留公开的 `AVRoutePickerView` 48pt 系统按钮，不再依赖私有子视图转发点击；横屏退出移除固定 0.8 秒兜底，改由旋转完成回调收尾；HUD 显示时同步清空旧 timer；移除残留的 `vp.sortMode` 排序开关，列表固定按修改时间倒序
 
 - 1.2.4 (69) 预览帧缓存限制为 30 张并按插入顺序淘汰，内存警告/退出播放时清空；时长缓存改为主线程快照后落盘，同一文件只保留一个在途解析，解析完成只刷新对应行；视频详情头部缩略图改为 1:1；补齐 LaunchScreen.storyboard，退出空 UILaunchScreen；结束浮层「下一个」、失败浮层「重新试一次」、设置页「完成」与画面分段控件点击区提升到 44pt
 

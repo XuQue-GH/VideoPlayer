@@ -46,7 +46,7 @@
     self.textView.selectable = YES;
     self.textView.backgroundColor = [VPTheme card];
     self.textView.textColor = [VPTheme secondaryLabel];
-    self.textView.font = [UIFont monospacedSystemFontOfSize:10 weight:UIFontWeightRegular];
+    self.textView.font = [UIFont monospacedSystemFontOfSize:12 weight:UIFontWeightRegular];
     self.textView.textContainerInset = UIEdgeInsetsMake(10, 10, 10, 10);
     self.textView.layer.cornerRadius = 12;
     self.textView.layer.cornerCurve = kCACornerCurveContinuous;

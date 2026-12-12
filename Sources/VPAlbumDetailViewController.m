@@ -59,6 +59,10 @@
                                              selector:@selector(libraryItemUpdated:)
                                                  name:@"VPLibraryItemUpdated"
                                                object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(libraryDidReload:)
+                                                 name:VPLibraryDidReloadNotification
+                                               object:nil];
 }
 
 - (void)dealloc {
@@ -264,14 +268,13 @@
     [self reloadAlbumItems];
 }
 
+- (void)libraryDidReload:(NSNotification *)note {
+    [self reloadAlbumItems];
+}
+
 - (void)libraryItemUpdated:(NSNotification *)note {
     VPVideoItem *item = [note.object isKindOfClass:[VPVideoItem class]] ? note.object : nil;
     if (!item) { return; }
-    // 兼容旧版本残留的「按时长排序」：排序会变，只能整表刷新。
-    if ([VPLibrary shared].sortMode == VPSortModeDuration) {
-        [self reloadAlbumItems];
-        return;
-    }
     NSUInteger row = [self.items indexOfObjectIdenticalTo:item];
     if (row == NSNotFound) { return; }
     NSIndexPath *indexPath = [NSIndexPath indexPathForRow:(NSInteger)row inSection:0];
@@ -421,6 +424,7 @@
         if (!self) { return; }
 
         NSString *oldKey = item.url.lastPathComponent;
+        NSString *oldBaseName = item.name;
         NSString *ext = item.fileExtension ?: @"";
         NSString *text = alert.textFields.firstObject.text ?: @"";
         NSString *reason = nil;
@@ -445,7 +449,7 @@
                 NSURL *newURL = [[VPLibrary shared].folderURL URLByAppendingPathComponent:newKey isDirectory:NO];
                 VPVideoItem *renamed = [[VPLibrary shared] itemWithURL:newURL];
                 BOOL rolledBack = renamed && [[VPLibrary shared] renameItem:renamed
-                                                                 toBaseName:item.name
+                                                                 toBaseName:oldBaseName
                                                                       error:NULL];
                 [self reloadAlbumItems];
                 NSString *message = rolledBack

@@ -95,15 +95,16 @@ static NSString *VPImportTimestamp(void);
     VPLogLine(@"PhotoImport", @"导入结束 成功=%lu 失败=%ld 取消=%@",
               (unsigned long)written.count, (long)failed, cancelled ? @"是" : @"否");
     dispatch_async(dispatch_get_main_queue(), ^{
-        [[VPLibrary shared] reload];
-        NSMutableArray<VPVideoItem *> *added = [NSMutableArray array];
-        for (NSURL *url in written) {
-            VPVideoItem *item = [[VPLibrary shared] itemWithURL:url];
-            if (item) { [added addObject:item]; }
-        }
-        if (self.completionHandler) {
-            self.completionHandler(added, failed, cancelled);
-        }
+        [[VPLibrary shared] reloadWithCompletion:^{
+            NSMutableArray<VPVideoItem *> *added = [NSMutableArray array];
+            for (NSURL *url in written) {
+                VPVideoItem *item = [[VPLibrary shared] itemWithURL:url];
+                if (item) { [added addObject:item]; }
+            }
+            if (self.completionHandler) {
+                self.completionHandler(added, failed, cancelled);
+            }
+        }];
     });
 }
 

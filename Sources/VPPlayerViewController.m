@@ -38,7 +38,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     VPDragAxisHorizontal
 };
 
-@interface VPPlayerViewController () <UIGestureRecognizerDelegate>
+@interface VPPlayerViewController ()
 
 @property (nonatomic, strong) NSArray<VPVideoItem *> *items;
 @property (nonatomic) NSInteger index;
@@ -83,6 +83,10 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 @property (nonatomic) BOOL locked;
 @property (nonatomic) BOOL didPrefetchFrames;
 @property (nonatomic) BOOL didStartPlayback;
+@property (nonatomic) BOOL viewHasAppeared;
+@property (nonatomic) BOOL engineStartRequested;
+@property (nonatomic) NSInteger engineLoadGeneration;
+@property (nonatomic, weak) VPPlayerEngine *startedEngine;
 
 // 拖动状态
 @property (nonatomic) VPDragAxis dragAxis;
@@ -139,8 +143,6 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     [self addGestures];
     [self registerNotifications];
 
-    self.engine = [self makeEngineForItem:self.item];
-    [self.engine attachView:self.surface];
     self.preview = [[VPPreviewGenerator alloc] initWithURL:self.item.url];
     self.scrubBar.videoAspectRatio = self.preview.aspectRatio;
     [self loadPreviewPlaceholder];
@@ -150,7 +152,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     VPLogLine(@"PlayerUI", @"打开 %@ %.1f MB 时长 %.0f 秒 格式 %@",
               self.item.name, self.item.byteCount / 1024.0 / 1024.0, self.item.duration,
               self.item.fileExtension.uppercaseString ?: @"?");
-    [self refreshAllControls];
+    [self prepareEngineForItem:self.item autoStart:NO];
 }
 
 - (void)viewWillAppear:(BOOL)animated {
@@ -160,9 +162,11 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
+    self.viewHasAppeared = YES;
     if (!self.didStartPlayback) {
         self.didStartPlayback = YES;
-        [self startEnginePlayback];
+        self.engineStartRequested = YES;
+        [self startEngineIfReady];
         [self scheduleHide];
     }
     [self setNeedsStatusBarAppearanceUpdate];
@@ -176,8 +180,10 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     [coordinator animateAlongsideTransition:nil completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {
         [weakSelf updateOrientationButton];
         [weakSelf.engine applyFitMode];
-        if (weakSelf.pendingCloseAfterOrientation &&
-            !UIInterfaceOrientationIsLandscape([weakSelf currentInterfaceOrientation])) {
+        // 用目标尺寸判断是否已经回到竖屏，比读 scene.interfaceOrientation 更可靠：
+        // 后者在旋转动画完成时可能还没刷新，导致一直不 dismiss。
+        BOOL portraitSize = size.height >= size.width;
+        if (weakSelf.pendingCloseAfterOrientation && portraitSize) {
             [weakSelf dismissForPendingCloseIfNeeded];
         }
     }];
@@ -185,7 +191,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 
 - (void)didReceiveMemoryWarning {
     [super didReceiveMemoryWarning];
-    // 常驻预览解码器最占内存，先让路；后续预览退回缩略器
+    // 预览缓存和图片解码最占内存，内存警告时先清掉；后续按需重新生成
     [self.preview shutdown];
 }
 
@@ -194,6 +200,8 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     // 弹投屏等面板也会走这里，不能顺手把播放停掉。
     if (self.isBeingDismissed || self.navigationController.isBeingDismissed) {
         VPLogLine(@"PlayerUI", @"关闭播放页 %@", self.item.name);
+        self.engineLoadGeneration += 1;
+        self.engineStartRequested = NO;
         [self.engine stop];
         [self.preview shutdown];
         [UIApplication sharedApplication].idleTimerDisabled = NO;
@@ -285,6 +293,14 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     if (self.orientationButton && orientation != self.lastKnownInterfaceOrientation) {
         self.lastKnownInterfaceOrientation = orientation;
         [self updateOrientationButton];
+    }
+
+    // 旋转完成但过渡回调缺失时，用实际布局尺寸兜底；只在已经变成竖屏后 dismiss，
+    // 不会像固定延时那样在横屏动画中途把页面移除。
+    if (self.pendingCloseAfterOrientation &&
+        self.view.window &&
+        self.view.bounds.size.height >= self.view.bounds.size.width) {
+        [self dismissForPendingCloseIfNeeded];
     }
 }
 
@@ -449,6 +465,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     self.playButton.layer.cornerRadius = kVPPlayButtonDiameter / 2.0;
     self.playButton.layer.cornerCurve = kCACornerCurveContinuous;
     self.playButton.imageView.contentMode = UIViewContentModeScaleAspectFit;
+    [self.playButton setImage:[UIImage systemImageNamed:@"play.fill"] forState:UIControlStateNormal];
     [self.playButton setPreferredSymbolConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:26 weight:UIFontWeightBold] forImageInState:UIControlStateNormal];
     [self.playButton addTarget:self action:@selector(playTapped) forControlEvents:UIControlEventTouchUpInside];
     [NSLayoutConstraint activateConstraints:@[
@@ -603,7 +620,6 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     next.imageEdgeInsets = UIEdgeInsetsMake(0, -6, 0, 0);
     next.titleEdgeInsets = UIEdgeInsetsMake(0, 6, 0, 0);
     next.hidden = self.items.count <= 1;
-    next.tag = 991;
 
     UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[replay, title, next]];
     stack.translatesAutoresizingMaskIntoConstraints = NO;
@@ -831,32 +847,21 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 
 - (void)addGestures {
     UITapGestureRecognizer *single = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleSingleTap:)];
-    single.delegate = self;
 
     UITapGestureRecognizer *doubleTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleDoubleTap:)];
     doubleTap.numberOfTapsRequired = 2;
-    doubleTap.delegate = self;
     [single requireGestureRecognizerToFail:doubleTap];
 
     UILongPressGestureRecognizer *longPress = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(handleLongPress:)];
     longPress.minimumPressDuration = 0.38;
-    longPress.delegate = self;
 
     UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handlePan:)];
-    pan.delegate = self;
     pan.maximumNumberOfTouches = 1;
 
     [self.gestureLayer addGestureRecognizer:single];
     [self.gestureLayer addGestureRecognizer:doubleTap];
     [self.gestureLayer addGestureRecognizer:longPress];
     [self.gestureLayer addGestureRecognizer:pan];
-}
-
-- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:(UITouch *)touch {
-    if (self.locked) {
-        return YES;
-    }
-    return YES;
 }
 
 - (void)handleSingleTap:(UITapGestureRecognizer *)gesture {
@@ -985,23 +990,23 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
         [self setNeedsUpdateOfSupportedInterfaceOrientations];
 
         UIWindowScene *scene = [self activeWindowScene];
-        if (scene) {
-            UIWindowSceneGeometryPreferencesIOS *preferences =
-                [[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:UIInterfaceOrientationMaskPortrait];
-            __weak typeof(self) weakSelf = self;
-            [scene requestGeometryUpdateWithPreferences:preferences errorHandler:^(NSError *error) {
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    VPLogLine(@"PlayerUI", @"退出前转竖屏失败：%@", error.localizedDescription ?: @"未知错误");
-                    [weakSelf dismissForPendingCloseIfNeeded];
-                });
-            }];
+        if (!scene) {
+            // 没有可用的窗口场景时不会再有旋转回调，直接退出。
+            [self dismissForPendingCloseIfNeeded];
+            return;
         }
 
-        // 旋转回调缺失时兜底，避免用户卡在播放页。
+        UIWindowSceneGeometryPreferencesIOS *preferences =
+            [[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:UIInterfaceOrientationMaskPortrait];
         __weak typeof(self) weakSelf = self;
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            [weakSelf dismissForPendingCloseIfNeeded];
-        });
+        [scene requestGeometryUpdateWithPreferences:preferences errorHandler:^(NSError *error) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                VPLogLine(@"PlayerUI", @"退出前转竖屏失败：%@", error.localizedDescription ?: @"未知错误");
+                [weakSelf dismissForPendingCloseIfNeeded];
+            });
+        }];
+        // 不设固定延时兜底：旋转完成后由 viewWillTransitionToSize 的 completion 统一 dismiss，
+        // 固定 0.8 秒可能在旋转动画结束前就把页面移除，反而留下横屏错位。
         return;
     }
 
@@ -1238,8 +1243,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 
 #pragma mark - 引擎装载
 
-- (VPPlayerEngine *)makeEngineForItem:(VPVideoItem *)item {
-    BOOL useAV = [VPAVPlayerEngine canPlayURL:item.url];
+- (VPPlayerEngine *)makeEngineForItem:(VPVideoItem *)item useAVPlayer:(BOOL)useAV {
     VPLogLine(@"Player", @"引擎=%@", useAV ? @"AVPlayer" : @"VLC");
     VPPlayerEngine *engine = useAV ? [[VPAVPlayerEngine alloc] initWithURL:item.url]
                                    : [[VPPlayerEngine alloc] initWithURL:item.url];
@@ -1257,9 +1261,48 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     return engine;
 }
 
+/// 引擎预检要在后台读轨道，避免主线程同步等 AVURLAsset。
+/// autoStart=YES 用于切换视频；首次进入播放页则由 viewDidAppear 决定何时开始。
+- (void)prepareEngineForItem:(VPVideoItem *)item autoStart:(BOOL)autoStart {
+    self.engineLoadGeneration += 1;
+    NSInteger generation = self.engineLoadGeneration;
+    self.engine = nil;
+    self.startedEngine = nil;
+    if (autoStart) { self.engineStartRequested = YES; }
+
+    [self.loadingTimer invalidate];
+    self.loadingTimer = nil;
+    __weak typeof(self) weakSelf = self;
+    self.loadingTimer = [NSTimer scheduledTimerWithTimeInterval:2.0 repeats:NO block:^(NSTimer *timer) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self || self.engine || self.engineLoadGeneration != generation) { return; }
+        [self.spinner startAnimating];
+    }];
+
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        BOOL useAV = [VPAVPlayerEngine canPlayURL:item.url];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self || self.engineLoadGeneration != generation) { return; }
+            if (![self.item.url.path isEqualToString:item.url.path]) { return; }
+            self.engine = [self makeEngineForItem:item useAVPlayer:useAV];
+            [self refreshAllControls];
+            [self startEngineIfReady];
+        });
+    });
+}
+
+- (void)startEngineIfReady {
+    if (!self.engine || !self.engineStartRequested || !self.viewHasAppeared) { return; }
+    if (self.startedEngine == self.engine) { return; }
+    self.engineStartRequested = NO;
+    [self startEnginePlayback];
+}
+
 - (void)reloadCurrentItem {
     [self.engine stop];
     [self.engine detachView];
+    self.engine = nil;
     [self.surface.subviews makeObjectsPerformSelector:@selector(removeFromSuperview)];
 
     self.item = self.items[self.index];
@@ -1267,7 +1310,6 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     self.didStartPlayback = YES;
     self.titleLabel.text = self.item.name;
 
-    self.engine = [self makeEngineForItem:self.item];
     [self.preview shutdown];
     self.preview = [[VPPreviewGenerator alloc] initWithURL:self.item.url];
     self.scrubBar.videoAspectRatio = self.preview.aspectRatio;
@@ -1275,12 +1317,13 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     [self syncPreviewGeometry];
     self.endedOverlay.hidden = YES;
     self.failedOverlay.hidden = YES;
-    [self startEnginePlayback];
-    [self refreshAllControls];
+    [self prepareEngineForItem:self.item autoStart:YES];
     [self showControlsTemporarily];
 }
 
 - (void)startEnginePlayback {
+    if (!self.engine || self.startedEngine == self.engine) { return; }
+    self.startedEngine = self.engine;
     [self.engine attachView:self.surface];
     self.didPrefetchFrames = NO;
     self.titleLabel.text = self.item.name;
@@ -1317,7 +1360,6 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 /// 视频尺寸和时长可能要到真正解码后才知道（MKV 之类 AVFoundation 读不出来），
 /// 拿到后同步给预览：竖屏视频显示竖屏小窗，VLC 取帧也需要时长算位置。
 - (void)loadPreviewPlaceholder {
-    self.preview.hostView = self.view;
     __weak typeof(self) weakSelf = self;
     VPVideoItem *item = self.item;
     [[VPLibrary shared] thumbnailForItem:item completion:^(UIImage *image) {
@@ -1430,6 +1472,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 }
 
 - (void)refreshUtilityButtons {
+    if (!self.engine) { return; }
     [self updateUtilityButton:self.speedButton symbol:nil title:[self speedText] subtitle:nil active:(fabs(self.engine.speed - 1.0) > 0.01)];
     [self applySpeedIcon];
     [self updateUtilityButton:self.fitButton symbol:nil title:[self fitText] subtitle:nil active:(self.engine.fitMode != VPFitModeAuto)];
@@ -1531,6 +1574,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 - (void)showHUDImage:(UIImage * _Nullable)image text:(NSString *)text {
     [self.hud showImage:image text:text];
     [self.hudTimer invalidate];
+    self.hudTimer = nil;
     if (self.hud.alpha < 0.99) {
         [UIView animateWithDuration:0.12 animations:^{ self.hud.alpha = 1.0; }];
     }
