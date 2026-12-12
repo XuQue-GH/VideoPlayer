@@ -16,6 +16,7 @@
                                                       action:@selector(doneTapped)];
 
     UIView *card = [[UIView alloc] init];
+    card.translatesAutoresizingMaskIntoConstraints = NO;
     card.backgroundColor = [UIColor secondarySystemBackgroundColor];
     card.layer.cornerRadius = 14;
     card.layer.cornerCurve = kCACornerCurveContinuous;
@@ -29,6 +30,7 @@
     _routePicker = picker;
 
     UILabel *titleLabel = [[UILabel alloc] init];
+    titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
     titleLabel.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
     titleLabel.textColor = [UIColor labelColor];
     titleLabel.text = @"选择 AirPlay 设备";

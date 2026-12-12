@@ -25,8 +25,8 @@ fi
 VLC_FRAMEWORK="${VLC_FRAMEWORK:-/home/user/vlc-3.3.16/MobileVLCKit.framework}"
 APP_NAME="VideoPlayer"
 DISPLAY_NAME="视频播放器"
-VERSION="1.0.53"
-BUILD_NUMBER="54"
+VERSION="1.0.54"
+BUILD_NUMBER="55"
 
 BUILD_DIR="$ROOT/build"
 OBJ_DIR="$BUILD_DIR/obj"
