@@ -97,6 +97,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 - (void)updateTimeLabelsForCurrentTime:(double)current duration:(double)duration;
 - (void)flashImageNamed:(NSString *)name text:(NSString *)text;
 - (void)castTapped;
+- (void)applyOrientationIcon;
 - (void)orientationTapped;
 - (void)updateOrientationButton;
 - (void)updateOrientationButtonForLandscape:(BOOL)landscape;
@@ -475,7 +476,8 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     self.loopButton = [self utilityButtonSymbol:nil title:@"循环" subtitle:nil];
     [self applyLoopIcon];
     [self.loopButton addTarget:self action:@selector(loopTapped) forControlEvents:UIControlEventTouchUpInside];
-    self.orientationButton = [self utilityButtonSymbol:@"rectangle.landscape" title:@"横屏" subtitle:nil];
+    self.orientationButton = [self utilityButtonSymbol:nil title:@"横屏" subtitle:nil];
+    [self applyOrientationIcon];
     [self.orientationButton addTarget:self action:@selector(orientationTapped) forControlEvents:UIControlEventTouchUpInside];
     UIStackView *utilities = [[UIStackView alloc] initWithArrangedSubviews:@[
         self.speedButton, self.fitButton, self.loopButton, self.orientationButton
@@ -763,6 +765,10 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 
 - (void)applyLoopIcon {
     [self applyIconNamed:@"VPLoopIcon" toButton:self.loopButton];
+}
+
+- (void)applyOrientationIcon {
+    [self applyIconNamed:@"VPOrientationIcon" toButton:self.orientationButton];
 }
 
 - (UIButton *)utilityButtonSymbol:(NSString * _Nullable)symbol title:(NSString *)title subtitle:(NSString *)subtitle {
@@ -1107,10 +1113,11 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 - (void)updateOrientationButtonForLandscape:(BOOL)landscape {
     if (!self.orientationButton) { return; }
     [self updateUtilityButton:self.orientationButton
-                       symbol:(landscape ? @"rectangle.portrait" : @"rectangle.landscape")
+                       symbol:nil
                         title:(landscape ? @"竖屏" : @"横屏")
                      subtitle:nil
                        active:NO];
+    [self applyOrientationIcon];
 }
 
 - (void)updateOrientationButton {
