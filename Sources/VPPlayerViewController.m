@@ -92,6 +92,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 
 @property (nonatomic) VPLoopMode loopMode;
 @property (nonatomic) UIInterfaceOrientationMask orientationMask;
+@property (nonatomic) UIInterfaceOrientation lastKnownInterfaceOrientation;
 
 - (void)updateTimeLabelsForCurrentTime:(double)current duration:(double)duration;
 - (void)flashImageNamed:(NSString *)name text:(NSString *)text;
@@ -101,6 +102,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 - (void)updateOrientationButtonForLandscape:(BOOL)landscape;
 - (void)applyOrientationMask:(UIInterfaceOrientationMask)mask;
 - (UIInterfaceOrientation)currentInterfaceOrientation;
+- (UIWindowScene *)activeWindowScene;
 
 @end
 
@@ -161,6 +163,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
         [self scheduleHide];
     }
     [self setNeedsStatusBarAppearanceUpdate];
+    self.lastKnownInterfaceOrientation = [self currentInterfaceOrientation];
     [self updateOrientationButton];
 }
 
@@ -268,6 +271,14 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     [super viewDidLayoutSubviews];
     [self applyScrims];
     [self.engine applyFitMode];
+
+    // 旋转或分屏后系统可能不会回调 viewDidAppear，这里按实际方向校正按钮；
+    // 只有方向变化时才更新，避免按钮配置反复触发布局。
+    UIInterfaceOrientation orientation = [self currentInterfaceOrientation];
+    if (self.orientationButton && orientation != self.lastKnownInterfaceOrientation) {
+        self.lastKnownInterfaceOrientation = orientation;
+        [self updateOrientationButton];
+    }
 }
 
 - (void)applyScrims {
@@ -1067,6 +1078,23 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 
 #pragma mark - 横竖屏
 
+- (UIWindowScene *)activeWindowScene {
+    UIWindowScene *scene = self.view.window.windowScene;
+    if (scene) { return scene; }
+
+    // 旧式 AppDelegate 生命周期下 view.window.windowScene 可能为空，
+    // 从 connectedScenes 里取当前前台场景，避免横屏按钮直接失效。
+    UIWindowScene *fallback = nil;
+    for (UIScene *candidate in [UIApplication sharedApplication].connectedScenes) {
+        if (![candidate isKindOfClass:[UIWindowScene class]]) { continue; }
+        if (!fallback) { fallback = (UIWindowScene *)candidate; }
+        if (candidate.activationState == UISceneActivationStateForegroundActive) {
+            return (UIWindowScene *)candidate;
+        }
+    }
+    return fallback;
+}
+
 - (UIInterfaceOrientation)currentInterfaceOrientation {
     UIWindowScene *scene = self.view.window.windowScene;
     if (scene && scene.interfaceOrientation != UIInterfaceOrientationUnknown) {
@@ -1097,26 +1125,39 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 }
 
 - (void)applyOrientationMask:(UIInterfaceOrientationMask)mask {
-    UIWindowScene *scene = self.view.window.windowScene;
-    if (!scene) {
-        VPLogLine(@"PlayerUI", @"横竖屏切换失败：没有 window scene");
-        [self updateOrientationButton];
-        return;
-    }
-
     self.orientationMask = mask;
     [self setNeedsUpdateOfSupportedInterfaceOrientations];
 
-    UIWindowSceneGeometryPreferencesIOS *preferences =
-        [[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:mask];
+    UIWindowScene *scene = [self activeWindowScene];
     __weak typeof(self) weakSelf = self;
-    [scene requestGeometryUpdateWithPreferences:preferences errorHandler:^(NSError *error) {
-        VPLogLine(@"PlayerUI", @"横竖屏切换失败：%@", error.localizedDescription ?: @"未知错误");
-        weakSelf.orientationMask = UIInterfaceOrientationMaskAllButUpsideDown;
-        [weakSelf setNeedsUpdateOfSupportedInterfaceOrientations];
-        [weakSelf updateOrientationButton];
-        [weakSelf flashIcon:@"exclamationmark.triangle" text:@"切换失败"];
-    }];
+
+    if (scene) {
+        UIWindowSceneGeometryPreferencesIOS *preferences =
+            [[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:mask];
+        [scene requestGeometryUpdateWithPreferences:preferences errorHandler:^(NSError *error) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                VPLogLine(@"PlayerUI", @"横竖屏切换失败：%@", error.localizedDescription ?: @"未知错误");
+                weakSelf.orientationMask = UIInterfaceOrientationMaskAllButUpsideDown;
+                [weakSelf setNeedsUpdateOfSupportedInterfaceOrientations];
+                [weakSelf updateOrientationButton];
+                [weakSelf flashIcon:@"exclamationmark.triangle" text:@"切换失败"];
+            });
+        }];
+    } else {
+        // 兼容旧式窗口生命周期：没有 window scene 时用设备方向刷新触发旋转。
+        VPLogLine(@"PlayerUI", @"没有 window scene，使用旧式方向刷新");
+        dispatch_async(dispatch_get_main_queue(), ^{
+            @try {
+                UIDeviceOrientation deviceOrientation =
+                    (mask & UIInterfaceOrientationMaskLandscape) != 0 ? UIDeviceOrientationLandscapeLeft : UIDeviceOrientationPortrait;
+                [[UIDevice currentDevice] setValue:@(deviceOrientation) forKey:@"orientation"];
+            } @catch (__unused NSException *exception) {
+                VPLogLine(@"PlayerUI", @"旧式方向刷新失败");
+            }
+            [weakSelf setNeedsUpdateOfSupportedInterfaceOrientations];
+            [weakSelf updateOrientationButton];
+        });
+    }
 
     // 先按目标方向更新按钮，旋转完成后 viewWillTransition 会再按实际方向校正。
     [self updateOrientationButtonForLandscape:(mask & UIInterfaceOrientationMaskLandscape) != 0];
