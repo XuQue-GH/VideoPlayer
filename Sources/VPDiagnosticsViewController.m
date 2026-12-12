@@ -164,7 +164,7 @@
 
 - (void)clearTapped {
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"清空日志？"
-                                                                   message:@"会删掉本机上的全部日志记录，不影响视频。"
+                                                                   message:@"会删掉本机上的全部日志记录，不影响媒体文件。"
                                                             preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"清空" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
         VPLogClear();

@@ -681,7 +681,7 @@
 }
 
 /// 外部文件可能在任意页面被打开；等当前导入/播放/选择器结束后再消费，
-/// 不丢掉用户刚用「文件」或隔空投送发进来的视频。
+/// 不丢掉用户刚用「文件」或隔空投送发进来的媒体文件。
 - (void)processPendingOpenURLsIfNeeded {
     NSMutableArray<NSURL *> *pending = [VPAppDelegate pendingOpenURLs];
     if ([self importIsBusy] || self.presentedViewController) {

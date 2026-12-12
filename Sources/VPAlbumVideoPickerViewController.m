@@ -71,7 +71,7 @@
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
-    VPLogSetContext(@"相册选视频");
+    VPLogSetContext(@"相册选项目");
     [[VPLibrary shared] reload];
     [self reloadAvailableItems];
 }

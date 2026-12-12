@@ -28,6 +28,8 @@ static UIImage *VPImageForViewing(NSURL *url) {
 @property (nonatomic, strong) UIScrollView *scrollView;
 @property (nonatomic, strong) UIImageView *imageView;
 @property (nonatomic) BOOL imageLoaded;
+
+- (void)updatePanGesture;
 @end
 
 @implementation VPImagePageViewController
@@ -53,6 +55,8 @@ static UIImage *VPImageForViewing(NSURL *url) {
     self.scrollView.showsHorizontalScrollIndicator = NO;
     self.scrollView.showsVerticalScrollIndicator = NO;
     self.scrollView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+    // 图片还没加载完或仍在 1 倍时，把水平滑动留给外层翻页。
+    self.scrollView.panGestureRecognizer.enabled = NO;
     [self.view addSubview:self.scrollView];
 
     self.imageView = [[UIImageView alloc] initWithFrame:CGRectZero];
@@ -103,6 +107,7 @@ static UIImage *VPImageForViewing(NSURL *url) {
     self.scrollView.maximumZoomScale = 3.0;
     self.scrollView.zoomScale = 1.0;
     [self centerImage];
+    [self updatePanGesture];
 }
 
 - (void)centerImage {
@@ -117,6 +122,14 @@ static UIImage *VPImageForViewing(NSURL *url) {
 
 - (void)scrollViewDidZoom:(UIScrollView *)scrollView {
     [self centerImage];
+    [self updatePanGesture];
+}
+
+/// 缩放到 1 倍时把 ScrollView 的平移手势让给 UIPageViewController，
+/// 否则左右滑会被内层 ScrollView 吃掉；放大后才由 ScrollView 平移画面。
+- (void)updatePanGesture {
+    BOOL zoomed = self.scrollView.zoomScale > 1.01;
+    self.scrollView.panGestureRecognizer.enabled = zoomed;
 }
 
 - (void)doubleTap:(UITapGestureRecognizer *)gesture {
