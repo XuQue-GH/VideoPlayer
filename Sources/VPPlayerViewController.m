@@ -824,7 +824,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     if (longPressSetting && !longPressSetting.boolValue) { return; }
     if (gesture.state == UIGestureRecognizerStateBegan) {
         [self.engine setSpeed:2.0f];
-        [self flashIcon:@"speedometer" text:@"2× 倍速"];
+        [self flashImageNamed:@"VPSpeedIcon" text:@"2× 倍速"];
     } else if (gesture.state == UIGestureRecognizerStateEnded ||
                gesture.state == UIGestureRecognizerStateCancelled) {
         [self.engine setSpeed:[self savedSpeed]];
@@ -973,7 +973,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     VPLogLine(@"PlayerUI", @"倍速 = %.2fx", self.engine.speed);
     [[NSUserDefaults standardUserDefaults] setDouble:self.engine.speed forKey:@"vp.speed"];
     [self refreshUtilityButtons];
-    [self flashIcon:@"speedometer" text:[self speedText]];
+    [self flashImageNamed:@"VPSpeedIcon" text:[self speedText]];
     [self showControlsTemporarily];
 }
 
@@ -995,7 +995,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     self.loopMode = (VPLoopMode)((self.loopMode + 1) % 3);
     [[NSUserDefaults standardUserDefaults] setInteger:self.loopMode forKey:@"vp.loopMode"];
     [self refreshUtilityButtons];
-    [self flashIcon:(self.loopMode == VPLoopModeOne ? @"repeat.1" : @"repeat") text:[self loopText]];
+    [self flashImageNamed:@"VPLoopIcon" text:[self loopText]];
     [self showControlsTemporarily];
 }
 
@@ -1003,6 +1003,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 
 - (void)listTapped {
     [self showControlsTemporarily];
+    [self flashImageNamed:@"VPListIcon" text:@"列表"];
     [self presentPlaylist];
 }
 
@@ -1346,8 +1347,16 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 - (void)flashImageNamed:(NSString *)name text:(NSString *)text {
     UIImage *image = [UIImage imageNamed:name];
     if (!image) {
-        // 资源缺失时退回原来的系统符号，避免 HUD 只剩文字。
-        [self flashIcon:@"rectangle.arrowtriangle.2.inward" text:text];
+        // 资源缺失时按用途退回系统符号，避免 HUD 只剩文字或显示错图标。
+        NSString *fallback = @"rectangle.arrowtriangle.2.inward";
+        if ([name isEqualToString:@"VPSpeedIcon"]) {
+            fallback = @"speedometer";
+        } else if ([name isEqualToString:@"VPLoopIcon"]) {
+            fallback = @"repeat";
+        } else if ([name isEqualToString:@"VPListIcon"]) {
+            fallback = @"list.bullet";
+        }
+        [self flashIcon:fallback text:text];
         return;
     }
     [self showHUDImage:image text:text];
