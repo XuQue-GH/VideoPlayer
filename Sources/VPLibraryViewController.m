@@ -540,8 +540,8 @@
 #pragma mark - 播放
 
 - (void)playItem:(VPVideoItem *)item {
-    NSArray<VPVideoItem *> *playlist = [VPLibrary shared].items;
-    VPPlayerViewController *player = [[VPPlayerViewController alloc] initWithItem:item playlist:playlist];
+    NSArray<VPVideoItem *> *sequence = [VPLibrary shared].items;
+    VPPlayerViewController *player = [[VPPlayerViewController alloc] initWithItem:item sequence:sequence];
     player.modalPresentationStyle = UIModalPresentationFullScreen;
     [self presentViewController:player animated:YES completion:nil];
 }

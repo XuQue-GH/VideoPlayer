@@ -65,7 +65,6 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 @property (nonatomic, strong) UIButton *speedButton;
 @property (nonatomic, strong) UIButton *fitButton;
 @property (nonatomic, strong) UIButton *loopButton;
-@property (nonatomic, strong) UIButton *listButton;
 @property (nonatomic, strong) UIButton *lockButton;
 @property (nonatomic, strong) UIButton *menuButton;
 @property (nonatomic, strong) UIButton *unlockButton;
@@ -102,10 +101,10 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 
 #pragma mark - 初始化
 
-- (instancetype)initWithItem:(VPVideoItem *)item playlist:(NSArray<VPVideoItem *> *)playlist {
+- (instancetype)initWithItem:(VPVideoItem *)item sequence:(NSArray<VPVideoItem *> *)sequence {
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
-        _items = playlist.count > 0 ? playlist : @[item];
+        _items = sequence.count > 0 ? sequence : @[item];
         _index = [_items indexOfObject:item];
         if (_index == NSNotFound) { _index = 0; }
         _item = _items[_index];
@@ -164,7 +163,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 
 - (void)viewWillDisappear:(BOOL)animated {
     [super viewWillDisappear:animated];
-    // 弹播放列表等也会走这里，不能顺手把播放停掉。
+    // 弹投屏等面板也会走这里，不能顺手把播放停掉。
     if (self.isBeingDismissed || self.navigationController.isBeingDismissed) {
         VPLogLine(@"PlayerUI", @"关闭播放页 %@", self.item.name);
         [self.engine stop];
@@ -447,12 +446,8 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     self.loopButton = [self utilityButtonSymbol:nil title:@"循环" subtitle:nil];
     [self applyLoopIcon];
     [self.loopButton addTarget:self action:@selector(loopTapped) forControlEvents:UIControlEventTouchUpInside];
-    self.listButton = [self utilityButtonSymbol:nil title:@"列表" subtitle:nil];
-    [self applyListIcon];
-    [self.listButton addTarget:self action:@selector(listTapped) forControlEvents:UIControlEventTouchUpInside];
-
     UIStackView *utilities = [[UIStackView alloc] initWithArrangedSubviews:@[
-        self.speedButton, self.fitButton, self.loopButton, self.listButton
+        self.speedButton, self.fitButton, self.loopButton
     ]];
     utilities.translatesAutoresizingMaskIntoConstraints = NO;
     utilities.axis = UILayoutConstraintAxisHorizontal;
@@ -737,10 +732,6 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 
 - (void)applyLoopIcon {
     [self applyIconNamed:@"VPLoopIcon" toButton:self.loopButton];
-}
-
-- (void)applyListIcon {
-    [self applyIconNamed:@"VPListIcon" toButton:self.listButton];
 }
 
 - (UIButton *)utilityButtonSymbol:(NSString * _Nullable)symbol title:(NSString *)title subtitle:(NSString *)subtitle {
@@ -1054,34 +1045,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     [self showControlsTemporarily];
 }
 
-#pragma mark - 播放列表
-
-- (void)listTapped {
-    [self showControlsTemporarily];
-    [self flashImageNamed:@"VPListIcon" text:@"列表"];
-    [self presentPlaylist];
-}
-
-- (void)presentPlaylist {
-    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"播放列表" message:nil preferredStyle:UIAlertControllerStyleActionSheet];
-    for (NSUInteger i = 0; i < self.items.count; i++) {
-        VPVideoItem *item = self.items[i];
-        NSString *title = item.name;
-        if (i == (NSUInteger)self.index) { title = [@"▶︎ " stringByAppendingString:title]; }
-        if (title.length > 40) { title = [[title substringToIndex:40] stringByAppendingString:@"…"]; }
-        [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-            [self switchToIndex:i];
-        }]];
-    }
-    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-    [self presentViewController:sheet animated:YES completion:nil];
-}
-
-- (void)switchToIndex:(NSInteger)index {
-    if (index == self.index || index < 0 || index >= (NSInteger)self.items.count) { return; }
-    self.index = index;
-    [self reloadCurrentItem];
-}
+#pragma mark - 顺序播放
 
 - (void)playNextItem {
     if (self.items.count <= 1) { return; }
@@ -1316,7 +1280,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 - (NSString *)loopText {
     switch (self.loopMode) {
         case VPLoopModeOne: return @"单个";
-        case VPLoopModeAll: return @"列表";
+        case VPLoopModeAll: return @"顺序";
         default: return @"关闭";
     }
 }
@@ -1408,8 +1372,6 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
             fallback = @"speedometer";
         } else if ([name isEqualToString:@"VPLoopIcon"]) {
             fallback = @"repeat";
-        } else if ([name isEqualToString:@"VPListIcon"]) {
-            fallback = @"list.bullet";
         }
         [self flashIcon:fallback text:text];
         return;

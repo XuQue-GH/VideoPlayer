@@ -7,7 +7,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// 所有手势都有对应的屏幕按钮，不依赖手势才能完成操作。
 @interface VPPlayerViewController : UIViewController
 
-- (instancetype)initWithItem:(VPVideoItem *)item playlist:(NSArray<VPVideoItem *> *)playlist;
+- (instancetype)initWithItem:(VPVideoItem *)item sequence:(NSArray<VPVideoItem *> *)sequence;
 
 @end
 
