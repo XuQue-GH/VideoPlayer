@@ -187,6 +187,7 @@ static NSString *VPStatusName(VPPlayerStatus status) {
     _reportedEnd = NO;
     self.status = VPPlayerStatusOpening;
     _player.media = [self freshMedia];
+    [self activateAudio];
     [_player play];
     [self startTimer];
 }
