@@ -33,6 +33,7 @@ static const NSInteger VPAlbumNameMaxLength = 40;
         NSURL *applicationSupport = [fm URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
         _folderURL = [applicationSupport URLByAppendingPathComponent:VPAlbumStoreFolderName isDirectory:YES];
         _fileURL = [_folderURL URLByAppendingPathComponent:VPAlbumStoreFileName isDirectory:NO];
+        [self migrateLegacyFileIfNeeded];
         [self ensureFolderExists];
         [self loadAlbums];
     }
@@ -47,6 +48,34 @@ static const NSInteger VPAlbumNameMaxLength = 40;
 }
 
 #pragma mark - 目录与读写
+
+/// 1.1.0 曾把相册放在 Documents/Library，1.1.1 起移到 Application Support，
+/// 这里做一次无损迁移，避免升级后相册凭空消失。
+- (void)migrateLegacyFileIfNeeded {
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSURL *documents = [fm URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+    NSURL *legacyFolder = [documents URLByAppendingPathComponent:@"Library" isDirectory:YES];
+    NSURL *legacyFile = [legacyFolder URLByAppendingPathComponent:VPAlbumStoreFileName isDirectory:NO];
+
+    if (![fm fileExistsAtPath:legacyFile.path]) { return; }
+    if ([fm fileExistsAtPath:self.fileURL.path]) { return; }
+
+    [self ensureFolderExists];
+    NSError *error = nil;
+    BOOL moved = [fm moveItemAtURL:legacyFile toURL:self.fileURL error:&error];
+    if (moved) {
+        VPLogLine(@"Albums", @"已迁移旧相册数据到 Application Support");
+        [fm removeItemAtURL:legacyFolder error:NULL];
+        return;
+    }
+
+    VPLogLine(@"Albums", @"移动旧相册数据失败，尝试复制：%@", error.localizedDescription ?: @"未知错误");
+    NSError *copyError = nil;
+    BOOL copied = [fm copyItemAtURL:legacyFile toURL:self.fileURL error:&copyError];
+    if (!copied) {
+        VPLogLine(@"Albums", @"复制旧相册数据失败：%@", copyError.localizedDescription ?: @"未知错误");
+    }
+}
 
 - (BOOL)ensureFolderExists {
     if (!self.folderURL) { return NO; }
