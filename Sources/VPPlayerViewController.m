@@ -961,7 +961,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     if (![self.engine isKindOfClass:[VPAVPlayerEngine class]]) {
         UIAlertController *alert = [UIAlertController
             alertControllerWithTitle:@"当前格式不支持 AirPlay 视频投屏"
-                             message:@"MP4/MOV 可以直接投屏；MKV/AVI 由 VLC 解码，请在控制中心使用「屏幕镜像」。"
+                             message:@"MP4/MOV 可以直接投屏；MKV/AVI 等 VLC 解码格式，请在控制中心使用「屏幕镜像」。"
                       preferredStyle:UIAlertControllerStyleAlert];
         [alert addAction:[UIAlertAction actionWithTitle:@"知道了"
                                                   style:UIAlertActionStyleDefault
@@ -1469,11 +1469,22 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 
 - (void)audioRouteChanged:(NSNotification *)note {
     NSNumber *reason = note.userInfo[AVAudioSessionRouteChangeReasonKey];
-    if (reason.integerValue == AVAudioSessionRouteChangeReasonOldDeviceUnavailable) {
-        // 拔耳机立刻暂停，避免突然外放。
-        [self.engine pauseForBackground];
-        [self showControlsTemporarily];
+    if (reason.integerValue != AVAudioSessionRouteChangeReasonOldDeviceUnavailable) { return; }
+
+    // 切到 AirPlay 时系统也会报「旧设备不可用」，但这不是拔耳机。
+    // 如果当前输出已经是 AirPlay，继续播放，否则投屏一接上就会被这里暂停。
+    BOOL isAirPlay = NO;
+    for (AVAudioSessionPortDescription *output in [AVAudioSession sharedInstance].currentRoute.outputs) {
+        if ([output.portType isEqualToString:AVAudioSessionPortAirPlay]) {
+            isAirPlay = YES;
+            break;
+        }
     }
+    if (isAirPlay) { return; }
+
+    // 拔耳机立刻暂停，避免突然外放。
+    [self.engine pauseForBackground];
+    [self showControlsTemporarily];
 }
 
 - (void)audioInterrupted:(NSNotification *)note {
