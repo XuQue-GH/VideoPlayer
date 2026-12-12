@@ -51,6 +51,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, strong) UILabel *textLabel;
 
 - (void)showIcon:(NSString *)symbol text:(NSString *)text;
+- (void)showImage:(UIImage * _Nullable)image text:(NSString *)text;
 
 @end
 

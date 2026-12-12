@@ -696,7 +696,11 @@
 }
 
 - (void)showIcon:(NSString *)symbol text:(NSString *)text {
-    self.iconView.image = [UIImage systemImageNamed:symbol];
+    [self showImage:[UIImage systemImageNamed:symbol] text:text];
+}
+
+- (void)showImage:(UIImage * _Nullable)image text:(NSString *)text {
+    self.iconView.image = [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
     self.textLabel.text = text;
     [self invalidateIntrinsicContentSize];
     [self setNeedsLayout];

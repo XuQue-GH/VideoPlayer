@@ -91,6 +91,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 @property (nonatomic) VPLoopMode loopMode;
 
 - (void)updateTimeLabelsForCurrentTime:(double)current duration:(double)duration;
+- (void)flashImageNamed:(NSString *)name text:(NSString *)text;
 
 @end
 
@@ -986,7 +987,7 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
     self.engine.fitMode = next;
     [[NSUserDefaults standardUserDefaults] setInteger:next forKey:@"vp.fitMode"];
     [self refreshUtilityButtons];
-    [self flashIcon:@"rectangle.arrowtriangle.2.inward" text:[self fitText]];
+    [self flashImageNamed:@"VPFitIcon" text:[self fitText]];
     [self showControlsTemporarily];
 }
 
@@ -1325,16 +1326,31 @@ typedef NS_ENUM(NSInteger, VPDragAxis) {
 
 #pragma mark - HUD
 
-- (void)showHUDIcon:(NSString *)symbol text:(NSString *)text {
-    [self.hud showIcon:symbol text:text];
+- (void)showHUDImage:(UIImage * _Nullable)image text:(NSString *)text {
+    [self.hud showImage:image text:text];
     [self.hudTimer invalidate];
     if (self.hud.alpha < 0.99) {
         [UIView animateWithDuration:0.12 animations:^{ self.hud.alpha = 1.0; }];
     }
 }
 
+- (void)showHUDIcon:(NSString *)symbol text:(NSString *)text {
+    [self showHUDImage:[UIImage systemImageNamed:symbol] text:text];
+}
+
 - (void)flashIcon:(NSString *)symbol text:(NSString *)text {
     [self showHUDIcon:symbol text:text];
+    [self scheduleHUDHideAfter:1.2];
+}
+
+- (void)flashImageNamed:(NSString *)name text:(NSString *)text {
+    UIImage *image = [UIImage imageNamed:name];
+    if (!image) {
+        // 资源缺失时退回原来的系统符号，避免 HUD 只剩文字。
+        [self flashIcon:@"rectangle.arrowtriangle.2.inward" text:text];
+        return;
+    }
+    [self showHUDImage:image text:text];
     [self scheduleHUDHideAfter:1.2];
 }
 
