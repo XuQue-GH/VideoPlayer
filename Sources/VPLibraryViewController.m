@@ -100,7 +100,7 @@
     CGFloat side = 16;
     CGFloat gap = 12;
     CGFloat itemWidth = floor((width - side * 2 - gap) / 2.0);
-    self.collectionLayout.itemSize = CGSizeMake(itemWidth, itemWidth + 52);
+    self.collectionLayout.itemSize = CGSizeMake(itemWidth, itemWidth);
     [self.collectionLayout invalidateLayout];
 }
 
@@ -159,7 +159,7 @@
 - (void)buildCollectionView {
     self.collectionLayout = [[UICollectionViewFlowLayout alloc] init];
     self.collectionLayout.minimumInteritemSpacing = 12;
-    self.collectionLayout.minimumLineSpacing = 18;
+    self.collectionLayout.minimumLineSpacing = 12;
     self.collectionLayout.sectionInset = UIEdgeInsetsMake(4, 16, 24, 16);
 
     self.collectionView = [[UICollectionView alloc] initWithFrame:CGRectZero collectionViewLayout:self.collectionLayout];
@@ -403,8 +403,14 @@
     VPAlbum *album = self.displayAlbums[indexPath.item];
     NSUInteger visibleCount = 0;
     VPVideoItem *coverItem = [self coverItemForAlbum:album visibleCount:&visibleCount];
+    cell.moreMenu = [self albumActionMenuForAlbum:album];
     [cell configureWithAlbum:album coverItem:coverItem videoCount:visibleCount];
     return cell;
+}
+
+- (BOOL)collectionView:(UICollectionView *)collectionView shouldSelectItemAtIndexPath:(NSIndexPath *)indexPath {
+    VPAlbumGridCell *cell = (VPAlbumGridCell *)[collectionView cellForItemAtIndexPath:indexPath];
+    return !(cell && [cell isMoreTouchActive]);
 }
 
 - (void)collectionView:(UICollectionView *)collectionView didSelectItemAtIndexPath:(NSIndexPath *)indexPath {
@@ -413,30 +419,44 @@
     [self.navigationController pushViewController:detail animated:YES];
 }
 
-- (UIContextMenuConfiguration *)collectionView:(UICollectionView *)collectionView contextMenuConfigurationForItemAtIndexPath:(NSIndexPath *)indexPath point:(CGPoint)point {
-    if (indexPath.item >= self.displayAlbums.count) { return nil; }
-    VPAlbum *album = self.displayAlbums[indexPath.item];
+- (nullable NSArray<UIMenuElement *> *)albumMenuActionsForAlbum:(VPAlbum *)album {
     if ([album.albumID isEqualToString:VPUnclassifiedAlbumID]) { return nil; }
 
     __weak typeof(self) weakSelf = self;
-    return [UIContextMenuConfiguration configurationWithIdentifier:nil previewProvider:nil actionProvider:^UIMenu *(NSArray<UIMenuElement *> *suggestedActions) {
+    UIAction *rename = [UIAction actionWithTitle:@"重命名相册"
+                                           image:[UIImage systemImageNamed:@"pencil"]
+                                      identifier:nil
+                                         handler:^(UIAction *action) {
         __strong typeof(weakSelf) self = weakSelf;
-        if (!self) { return nil; }
+        if (!self) { return; }
+        [self presentRenameAlbum:album];
+    }];
+    UIAction *delete = [UIAction actionWithTitle:@"删除相册"
+                                           image:[UIImage systemImageNamed:@"trash"]
+                                      identifier:nil
+                                         handler:^(UIAction *action) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) { return; }
+        [self confirmDeleteAlbum:album];
+    }];
+    delete.attributes = UIMenuElementAttributesDestructive;
+    return @[rename, delete];
+}
 
-        UIAction *rename = [UIAction actionWithTitle:@"重命名相册"
-                                               image:[UIImage systemImageNamed:@"pencil"]
-                                          identifier:nil
-                                             handler:^(UIAction *action) {
-            [self presentRenameAlbum:album];
-        }];
-        UIAction *delete = [UIAction actionWithTitle:@"删除相册"
-                                               image:[UIImage systemImageNamed:@"trash"]
-                                          identifier:nil
-                                             handler:^(UIAction *action) {
-            [self confirmDeleteAlbum:album];
-        }];
-        delete.attributes = UIMenuElementAttributesDestructive;
-        return [UIMenu menuWithTitle:album.name children:@[rename, delete]];
+- (nullable UIMenu *)albumActionMenuForAlbum:(VPAlbum *)album {
+    NSArray<UIMenuElement *> *actions = [self albumMenuActionsForAlbum:album];
+    if (actions.count == 0) { return nil; }
+    return [UIMenu menuWithTitle:@"" children:actions];
+}
+
+- (UIContextMenuConfiguration *)collectionView:(UICollectionView *)collectionView contextMenuConfigurationForItemAtIndexPath:(NSIndexPath *)indexPath point:(CGPoint)point {
+    if (indexPath.item >= self.displayAlbums.count) { return nil; }
+    VPAlbum *album = self.displayAlbums[indexPath.item];
+    NSArray<UIMenuElement *> *actions = [self albumMenuActionsForAlbum:album];
+    if (actions.count == 0) { return nil; }
+
+    return [UIContextMenuConfiguration configurationWithIdentifier:nil previewProvider:nil actionProvider:^UIMenu *(NSArray<UIMenuElement *> *suggestedActions) {
+        return [UIMenu menuWithTitle:album.name children:actions];
     }];
 }
 
