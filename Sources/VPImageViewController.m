@@ -28,6 +28,8 @@ static UIImage *VPImageForViewing(NSURL *url) {
 @property (nonatomic, strong) UIScrollView *scrollView;
 @property (nonatomic, strong) UIImageView *imageView;
 @property (nonatomic) BOOL imageLoaded;
+@property (nonatomic) BOOL immersive;
+@property (nonatomic, copy, nullable) void (^singleTapHandler)(void);
 
 - (void)updatePanGesture;
 @end
@@ -67,7 +69,12 @@ static UIImage *VPImageForViewing(NSURL *url) {
 
     UITapGestureRecognizer *doubleTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(doubleTap:)];
     doubleTap.numberOfTapsRequired = 2;
-    [self.scrollView addGestureRecognizer:doubleTap];
+    [self.view addGestureRecognizer:doubleTap];
+
+    UITapGestureRecognizer *singleTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(singleTap:)];
+    singleTap.numberOfTapsRequired = 1;
+    [singleTap requireGestureRecognizerToFail:doubleTap];
+    [self.view addGestureRecognizer:singleTap];
 
     [self loadImage];
 }
@@ -89,8 +96,35 @@ static UIImage *VPImageForViewing(NSURL *url) {
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
-    self.scrollView.frame = self.view.bounds;
+    [self updateScrollFrame];
     [self layoutImage];
+}
+
+- (void)viewSafeAreaInsetsDidChange {
+    [super viewSafeAreaInsetsDidChange];
+    [self updateScrollFrame];
+    [self layoutImage];
+}
+
+/// 默认把整张图完整放进行李舱（导航栏下方、Home 条上方）；
+/// 单击进入全屏后改用整屏，让画面铺满。
+- (void)updateScrollFrame {
+    CGRect frame = self.immersive
+        ? self.view.bounds
+        : UIEdgeInsetsInsetRect(self.view.bounds, self.view.safeAreaInsets);
+    if (CGRectEqualToRect(self.scrollView.frame, frame)) { return; }
+    self.scrollView.frame = frame;
+}
+
+- (void)setImmersive:(BOOL)immersive {
+    if (_immersive == immersive) { return; }
+    _immersive = immersive;
+    [self updateScrollFrame];
+    [self layoutImage];
+}
+
+- (void)singleTap:(UITapGestureRecognizer *)gesture {
+    if (self.singleTapHandler) { self.singleTapHandler(); }
 }
 
 - (void)layoutImage {
@@ -156,6 +190,7 @@ static UIImage *VPImageForViewing(NSURL *url) {
 @property (nonatomic, strong) UIPageViewController *pager;
 @property (nonatomic, strong) UIBarButtonItem *shareButton;
 @property (nonatomic, strong) UIBarButtonItem *deleteButton;
+@property (nonatomic) BOOL chromeHidden;
 @end
 
 @implementation VPImageViewController
@@ -228,6 +263,11 @@ static UIImage *VPImageForViewing(NSURL *url) {
     [self updateChrome];
 }
 
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [self.navigationController setNavigationBarHidden:self.chromeHidden animated:animated];
+}
+
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
     self.pager.view.frame = self.view.bounds;
@@ -235,7 +275,24 @@ static UIImage *VPImageForViewing(NSURL *url) {
 
 - (VPImagePageViewController *)pageForIndex:(NSUInteger)index {
     if (index >= self.images.count) { return nil; }
-    return [[VPImagePageViewController alloc] initWithItem:self.images[index]];
+    VPImagePageViewController *page = [[VPImagePageViewController alloc] initWithItem:self.images[index]];
+    page.immersive = self.chromeHidden;
+    __weak typeof(self) weakSelf = self;
+    page.singleTapHandler = ^{ [weakSelf toggleChrome]; };
+    return page;
+}
+
+- (BOOL)prefersHomeIndicatorAutoHidden {
+    return self.chromeHidden;
+}
+
+- (void)toggleChrome {
+    if (self.images.count == 0) { return; }
+    self.chromeHidden = !self.chromeHidden;
+    [self.navigationController setNavigationBarHidden:self.chromeHidden animated:YES];
+    [self setNeedsUpdateOfHomeIndicatorAutoHidden];
+    VPImagePageViewController *page = (VPImagePageViewController *)self.pager.viewControllers.firstObject;
+    page.immersive = self.chromeHidden;
 }
 
 - (void)updateChrome {
