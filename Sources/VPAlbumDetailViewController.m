@@ -543,7 +543,7 @@
             return;
         }
         NSUInteger failedCount = urls.count > added.count ? urls.count - added.count : 0;
-        [self promptAlbumForImportedItems:added failedCount:(NSInteger)failedCount cancelled:NO];
+        [self addImportedItemsToCurrentAlbum:added failedCount:(NSInteger)failedCount cancelled:NO];
     }];
 }
 
@@ -558,12 +558,12 @@
     self.importBusy = NO;
     self.importCancelling = NO;
     [self hideImportOverlay];
-    [self promptAlbumForImportedItems:added failedCount:failedCount cancelled:cancelled];
+    [self addImportedItemsToCurrentAlbum:added failedCount:failedCount cancelled:cancelled];
 }
 
-- (void)promptAlbumForImportedItems:(NSArray<VPVideoItem *> *)added
-                        failedCount:(NSInteger)failedCount
-                          cancelled:(BOOL)cancelled {
+- (void)addImportedItemsToCurrentAlbum:(NSArray<VPVideoItem *> *)added
+                           failedCount:(NSInteger)failedCount
+                             cancelled:(BOOL)cancelled {
     if (added.count == 0) {
         if (failedCount > 0 && !cancelled) {
             [self presentImportFailureCount:failedCount];
@@ -571,37 +571,20 @@
         return;
     }
 
-    NSString *prompt = added.count == 1
-        ? @"把这个项目放进哪个相册？"
-        : [NSString stringWithFormat:@"把这 %ld 个项目放进哪个相册？", (long)added.count];
-    __weak typeof(self) weakSelf = self;
-    VPAlbumPickerViewController *picker =
-        [[VPAlbumPickerViewController alloc] initWithPrompt:prompt
-                                             defaultAlbumID:self.album.albumID
-                                                 footerText:@"取消就放弃这次导入，刚导入的文件会被删除。"
-                                                  completion:^(VPAlbum * _Nullable album) {
-        __strong typeof(weakSelf) self = weakSelf;
-        if (!self) { return; }
-        if (!album) {
-            NSUInteger removed = [[VPLibrary shared] deleteItemsAtURLs:[self URLsForItems:added]];
-            [self reloadAlbumItems];
-            VPLogLine(@"AlbumImport", @"取消选相册，回滚删除 %lu 个文件", (unsigned long)removed);
-            return;
-        }
-
-        NSMutableArray<NSString *> *keys = [NSMutableArray array];
-        for (VPVideoItem *item in added) { [keys addObject:item.url.lastPathComponent]; }
-        NSString *errorText = nil;
-        BOOL ok = [[VPAlbumStore shared] addVideoKeys:keys toAlbumID:album.albumID errorText:&errorText];
-        [self reloadAlbumItems];
-        if (!ok) {
-            [self presentAlbumOperationError:@"导入完成，但加入相册失败"
-                                       message:errorText ?: @"文件已经导入媒体库，请重新选一次相册。"];
-            return;
-        }
-        if (failedCount > 0) { [self presentImportFailureCount:failedCount]; }
-    }];
-    [self presentAlbumPickerWhenReady:picker attempt:0];
+    NSMutableArray<NSString *> *keys = [NSMutableArray array];
+    for (VPVideoItem *item in added) { [keys addObject:item.url.lastPathComponent]; }
+    NSString *errorText = nil;
+    BOOL ok = [[VPAlbumStore shared] addVideoKeys:keys
+                                        toAlbumID:self.album.albumID
+                                        errorText:&errorText];
+    [self reloadAlbumItems];
+    if (!ok) {
+        // 相册在导入过程中被删掉，或索引写入失败：文件已经进库，回首页时会再让你归类。
+        [self presentAlbumOperationError:@"导入完成，但加入相册失败"
+                                   message:errorText ?: @"文件已经导入媒体库，请回首页重新选一次相册。"];
+        return;
+    }
+    if (failedCount > 0) { [self presentImportFailureCount:failedCount]; }
 }
 
 /// 文件和相册选择器关闭动画没走完时，稍后再弹，避免 present 被拒绝。
@@ -619,11 +602,6 @@
     [picker presentFromViewController:self];
 }
 
-- (NSArray<NSURL *> *)URLsForItems:(NSArray<VPVideoItem *> *)items {
-    NSMutableArray<NSURL *> *urls = [NSMutableArray array];
-    for (VPVideoItem *item in items) { [urls addObject:item.url]; }
-    return urls;
-}
 
 - (void)presentImportFailureCount:(NSInteger)failedCount {
     NSString *message = [NSString stringWithFormat:
