@@ -177,7 +177,8 @@
             return;
         }
         VPLogLine(@"Albums", @"选相册页新建相册：%@", album.name);
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        // 等取名 alert 自己收完再关本页，避免两个 dismiss 撞在一起。
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             [self finishWithAlbum:album];
         });
     }]];
@@ -185,11 +186,16 @@
 }
 
 - (void)presentCreateError:(NSString *)message {
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"没法新建相册"
-                                                                   message:message
-                                                            preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
-    [self presentViewController:alert animated:YES completion:nil];
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) { return; }
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"没法新建相册"
+                                                                       message:message
+                                                                preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
+        [self presentViewController:alert animated:YES completion:nil];
+    });
 }
 
 #pragma mark - UITableView
