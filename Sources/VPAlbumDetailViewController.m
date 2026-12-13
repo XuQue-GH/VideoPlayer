@@ -7,6 +7,7 @@
 #import "VPDetailViewController.h"
 #import "VPImageViewController.h"
 #import "VPPhotoImporter.h"
+#import "VPAlbumPickerViewController.h"
 #import "VPTheme.h"
 #import "VPLog.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
@@ -34,6 +35,7 @@
 @property (nonatomic) BOOL importBusy;
 @property (nonatomic) BOOL importCancelling;
 @property (nonatomic) NSInteger importLoadingToken;
+@property (nonatomic) NSInteger importOverlayToken;
 @end
 
 @implementation VPAlbumDetailViewController
@@ -108,7 +110,6 @@
 }
 
 - (void)configureNavigationBar {
-    if ([self.album.albumID isEqualToString:VPUnclassifiedAlbumID]) { return; }
     UIBarButtonItem *add = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"plus"]
                                                             style:UIBarButtonItemStylePlain
                                                            target:nil
@@ -348,6 +349,7 @@
 }
 
 - (void)hideImportOverlay {
+    self.importOverlayToken += 1;
     self.importOverlay.hidden = YES;
     [self.importSpinner stopAnimating];
     for (UIBarButtonItem *item in self.navigationItem.rightBarButtonItems) {
@@ -404,29 +406,13 @@
 #pragma mark - 数据
 
 
-- (NSArray<NSString *> *)allMediaKeys {
-    NSMutableArray<NSString *> *keys = [NSMutableArray array];
-    for (VPVideoItem *item in [VPLibrary shared].items) {
-        [keys addObject:item.url.lastPathComponent];
-    }
-    return keys;
-}
 
 - (void)reloadAlbumItems {
-    BOOL unclassified = [self.album.albumID isEqualToString:VPUnclassifiedAlbumID];
-    NSArray<NSString *> *keys = nil;
-
-    if (unclassified) {
-        keys = [[VPAlbumStore shared] unclassifiedVideoKeysForAllKeys:[self allMediaKeys]];
-        self.album.videoKeys = keys;
-    } else {
-        VPAlbum *current = [[VPAlbumStore shared] albumWithID:self.album.albumID];
-        if (current) {
-            self.album = current;
-            keys = current.videoKeys;
-        } else {
-            keys = @[];
-        }
+    NSArray<NSString *> *keys = @[];
+    VPAlbum *current = [[VPAlbumStore shared] albumWithID:self.album.albumID];
+    if (current) {
+        self.album = current;
+        keys = current.videoKeys ?: @[];
     }
 
     NSSet<NSString *> *keySet = [NSSet setWithArray:keys ?: @[]];
@@ -448,20 +434,11 @@
     self.tableView.hidden = empty;
 
     if (!empty) { return; }
-    BOOL unclassified = [self.album.albumID isEqualToString:VPUnclassifiedAlbumID];
-    if (unclassified) {
-        self.emptyIcon.image = [UIImage systemImageNamed:@"tray"];
-        self.emptyTitle.text = @"没有未分类项目";
-        self.emptyDetail.text = @"没有未归入任何相册的视频或图片。";
-        self.emptyActionHeight.constant = 0;
-        self.emptyAction.hidden = YES;
-    } else {
-        self.emptyIcon.image = [UIImage systemImageNamed:@"rectangle.stack"];
-        self.emptyTitle.text = @"这个相册还是空的";
-        self.emptyDetail.text = @"点右上角 + 或下方按钮，从系统相册或文件导入视频和图片。";
-        self.emptyActionHeight.constant = 44;
-        self.emptyAction.hidden = NO;
-    }
+    self.emptyIcon.image = [UIImage systemImageNamed:@"rectangle.stack"];
+    self.emptyTitle.text = @"这个相册还是空的";
+    self.emptyDetail.text = @"点右上角 + 或下方按钮，从系统相册或文件导入视频和图片；导入时选放进哪个相册。";
+    self.emptyActionHeight.constant = 44;
+    self.emptyAction.hidden = NO;
 }
 
 - (void)albumStoreChanged:(NSNotification *)note {
@@ -540,11 +517,18 @@
         self.importBusy = NO;
         return;
     }
-    [self showImportOverlayWithTitle:@"正在导入"
-                              detail:@"正在把文件复制进相册…"
-                         determinate:NO
-                         cancellable:NO];
+    self.importOverlayToken += 1;
+    NSInteger overlayToken = self.importOverlayToken;
     __weak typeof(self) weakSelf = self;
+    // 小文件几十毫秒就结束，浮层晚点出现，避免闪一下又消失。
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self || !self.importBusy || self.importOverlayToken != overlayToken) { return; }
+        [self showImportOverlayWithTitle:@"正在导入"
+                                  detail:@"正在把文件复制进相册…"
+                             determinate:NO
+                             cancellable:NO];
+    });
     [[VPLibrary shared] importURLs:urls moveFile:NO completion:^(NSArray<VPVideoItem *> *added) {
         __strong typeof(weakSelf) self = weakSelf;
         if (!self) { return; }
@@ -555,7 +539,7 @@
             return;
         }
         NSUInteger failedCount = urls.count > added.count ? urls.count - added.count : 0;
-        [self addImportedItemsToAlbum:added failedCount:(NSInteger)failedCount cancelled:NO];
+        [self promptAlbumForImportedItems:added failedCount:(NSInteger)failedCount cancelled:NO];
     }];
 }
 
@@ -570,39 +554,82 @@
     self.importBusy = NO;
     self.importCancelling = NO;
     [self hideImportOverlay];
-    [self addImportedItemsToAlbum:added failedCount:failedCount cancelled:cancelled];
+    [self promptAlbumForImportedItems:added failedCount:failedCount cancelled:cancelled];
 }
 
-- (void)addImportedItemsToAlbum:(NSArray<VPVideoItem *> *)added
-                    failedCount:(NSInteger)failedCount
-                      cancelled:(BOOL)cancelled {
-    if (added.count > 0) {
-        NSMutableArray<NSString *> *keys = [NSMutableArray array];
-        for (VPVideoItem *item in added) {
-            [keys addObject:item.url.lastPathComponent];
+- (void)promptAlbumForImportedItems:(NSArray<VPVideoItem *> *)added
+                        failedCount:(NSInteger)failedCount
+                          cancelled:(BOOL)cancelled {
+    if (added.count == 0) {
+        if (failedCount > 0 && !cancelled) {
+            [self presentImportFailureCount:failedCount];
         }
+        return;
+    }
+
+    NSString *prompt = added.count == 1
+        ? @"把这个项目放进哪个相册？"
+        : [NSString stringWithFormat:@"把这 %ld 个项目放进哪个相册？", (long)added.count];
+    __weak typeof(self) weakSelf = self;
+    VPAlbumPickerViewController *picker =
+        [[VPAlbumPickerViewController alloc] initWithPrompt:prompt
+                                             defaultAlbumID:self.album.albumID
+                                                 footerText:@"取消就放弃这次导入，刚导入的文件会被删除。"
+                                                  completion:^(VPAlbum * _Nullable album) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) { return; }
+        if (!album) {
+            NSUInteger removed = [[VPLibrary shared] deleteItemsAtURLs:[self URLsForItems:added]];
+            [self reloadAlbumItems];
+            VPLogLine(@"AlbumImport", @"取消选相册，回滚删除 %lu 个文件", (unsigned long)removed);
+            return;
+        }
+
+        NSMutableArray<NSString *> *keys = [NSMutableArray array];
+        for (VPVideoItem *item in added) { [keys addObject:item.url.lastPathComponent]; }
         NSString *errorText = nil;
-        BOOL ok = [[VPAlbumStore shared] addVideoKeys:keys
-                                            toAlbumID:self.album.albumID
-                                            errorText:&errorText];
+        BOOL ok = [[VPAlbumStore shared] addVideoKeys:keys toAlbumID:album.albumID errorText:&errorText];
         [self reloadAlbumItems];
         if (!ok) {
             [self presentAlbumOperationError:@"导入完成，但加入相册失败"
-                                     message:errorText ?: @"文件已经导入媒体库，可回到首页的「未分类」查看。"];
+                                       message:errorText ?: @"文件已经导入媒体库，请重新选一次相册。"];
             return;
         }
-    }
+        if (failedCount > 0) { [self presentImportFailureCount:failedCount]; }
+    }];
+    [self presentAlbumPickerWhenReady:picker attempt:0];
+}
 
-    if (cancelled) { return; }
-    if (failedCount > 0) {
-        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"有项目没导入成功"
-                                                                       message:[NSString stringWithFormat:
-                                                                                @"%ld 个项目没能取到原片。iCloud 里还没下载到本机的项目需要网络；个别特殊格式也可能读不出来。",
-                                                                                (long)failedCount]
-                                                                preferredStyle:UIAlertControllerStyleAlert];
-        [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
-        [self presentViewController:alert animated:YES completion:nil];
+/// 文件和相册选择器关闭动画没走完时，稍后再弹，避免 present 被拒绝。
+- (void)presentAlbumPickerWhenReady:(VPAlbumPickerViewController *)picker attempt:(NSInteger)attempt {
+    if (self.view.window == nil || !self.navigationController) { return; }
+    if (self.navigationController.visibleViewController != self) { return; }
+    if (self.presentedViewController) {
+        if (attempt >= 40) { return; }
+        __weak typeof(self) weakSelf = self;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [weakSelf presentAlbumPickerWhenReady:picker attempt:attempt + 1];
+        });
+        return;
     }
+    [picker presentFromViewController:self];
+}
+
+- (NSArray<NSURL *> *)URLsForItems:(NSArray<VPVideoItem *> *)items {
+    NSMutableArray<NSURL *> *urls = [NSMutableArray array];
+    for (VPVideoItem *item in items) { [urls addObject:item.url]; }
+    return urls;
+}
+
+- (void)presentImportFailureCount:(NSInteger)failedCount {
+    NSString *message = [NSString stringWithFormat:
+                         @"%ld 个项目没能导入。iCloud 里还没下载到本机的项目需要网络；个别特殊格式也可能读不出来。",
+                         (long)failedCount];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"有项目没导入成功"
+                                                                   message:message
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 - (void)presentImportRejectedAlert {
@@ -614,7 +641,6 @@
 }
 
 - (void)renameAlbumTapped {
-    if ([self.album.albumID isEqualToString:VPUnclassifiedAlbumID]) { return; }
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"重命名相册"
                                                                    message:@"只改相册名称，视频或图片文件不会移动。"
                                                             preferredStyle:UIAlertControllerStyleAlert];
@@ -646,10 +672,9 @@
 }
 
 - (void)deleteAlbumTapped {
-    if ([self.album.albumID isEqualToString:VPUnclassifiedAlbumID]) { return; }
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"删除相册？"
                                                                    message:[NSString stringWithFormat:
-                                                                            @"「%@」会被删除，里面的视频或图片不会被删除；没有归入其他相册的项目会回到「未分类」。",
+                                                                            @"「%@」会被删除，里面的视频或图片不会被删除；没有归入其他相册的项目会先隐藏，随后会请你给它选一个新相册。",
                                                                             self.album.name]
                                                             preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
@@ -791,7 +816,7 @@
                 [self reloadAlbumItems];
                 NSString *message = rolledBack
                     ? [NSString stringWithFormat:@"相册索引没能保存，%@已恢复原名。%@", item.isImage ? @"图片" : @"视频", syncError ?: @"可能是存储空间不足。"]
-                    : [NSString stringWithFormat:@"%@已改名为「%@」，但相册索引没能保存。它可能会出现在「未分类」，请重新把它加入相册。%@", item.isImage ? @"图片" : @"视频", newKey, syncError ?: @""];
+                    : [NSString stringWithFormat:@"%@已改名为「%@」，但相册索引没能保存。它可能会暂时从相册里消失，请重新把它加入相册。%@", item.isImage ? @"图片" : @"视频", newKey, syncError ?: @""];
                 [self presentAlbumSyncErrorWithTitle:@"相册同步失败" message:message];
                 return;
             }
@@ -828,7 +853,6 @@
 }
 
 - (void)removeItemFromAlbum:(VPVideoItem *)item {
-    if ([self.album.albumID isEqualToString:VPUnclassifiedAlbumID]) { return; }
     NSString *errorText = nil;
     BOOL ok = [[VPAlbumStore shared] removeVideoKey:item.url.lastPathComponent
                                        fromAlbumID:self.album.albumID
@@ -842,6 +866,42 @@
         return;
     }
     [self reloadAlbumItems];
+
+    // 移出后如果已经不属于任何相册，就当场让它挑一个新相册；不然它会直接消失。
+    NSString *key = item.url.lastPathComponent;
+    if ([[VPAlbumStore shared] albumsContainingVideoKey:key].count > 0) { return; }
+    if (self.presentedViewController) { return; }
+
+    NSString *prompt = [NSString stringWithFormat:@"「%@」已移出，放进哪个相册？", item.name];
+    NSString *originAlbumID = self.album.albumID;
+    __weak typeof(self) weakSelf = self;
+    VPAlbumPickerViewController *picker =
+        [[VPAlbumPickerViewController alloc] initWithPrompt:prompt
+                                             defaultAlbumID:nil
+                                                 footerText:@"取消就把这个项目放回原来的相册。"
+                                                  completion:^(VPAlbum * _Nullable album) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) { return; }
+        if (!album) {
+            // 取消移出 = 撤销这次操作，放回原相册，项目不会凭空消失。
+            NSString *restoreError = nil;
+            if (![[VPAlbumStore shared] addVideoKey:key toAlbumID:originAlbumID errorText:&restoreError]) {
+                VPLogLine(@"Albums", @"移出取消后放回失败：%@", restoreError ?: @"未知原因");
+            }
+            [self reloadAlbumItems];
+            return;
+        }
+        NSString *addError = nil;
+        BOOL added = [[VPAlbumStore shared] addVideoKey:key toAlbumID:album.albumID errorText:&addError];
+        [self reloadAlbumItems];
+        if (!added) {
+            [self presentAlbumOperationError:@"没能放进相册" message:addError ?: @"请稍后再试。"];
+        }
+    }];
+    // 等右滑/长按菜单收完再弹，避免 present 被系统拒绝。
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [self presentAlbumPickerWhenReady:picker attempt:0];
+    });
 }
 
 #pragma mark - UITableView
@@ -866,7 +926,6 @@
 - (void)tableView:(UITableView *)tableView accessoryButtonTappedForRowWithIndexPath:(NSIndexPath *)indexPath {
     if (indexPath.row >= self.items.count) { return; }
     VPVideoItem *item = self.items[indexPath.row];
-    BOOL unclassified = [self.album.albumID isEqualToString:VPUnclassifiedAlbumID];
 
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:item.name
                                                                    message:nil
@@ -884,11 +943,9 @@
     [sheet addAction:[UIAlertAction actionWithTitle:@"重命名" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
         dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf presentRenameForItem:item]; });
     }]];
-    if (!unclassified) {
-        [sheet addAction:[UIAlertAction actionWithTitle:@"移出相册" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-            dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf removeItemFromAlbum:item]; });
-        }]];
-    }
+    [sheet addAction:[UIAlertAction actionWithTitle:@"移出相册" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf removeItemFromAlbum:item]; });
+    }]];
     [sheet addAction:[UIAlertAction actionWithTitle:(item.isImage ? @"删除图片" : @"删除视频") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
         dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf confirmDeleteItem:item]; });
     }]];
@@ -903,7 +960,6 @@
 }
 
 - (UISwipeActionsConfiguration *)tableView:(UITableView *)tableView trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath {
-    if ([self.album.albumID isEqualToString:VPUnclassifiedAlbumID]) { return nil; }
     VPVideoItem *item = self.items[indexPath.row];
     UIContextualAction *remove = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleNormal
                                                                          title:@"移出相册"
@@ -934,12 +990,10 @@
         }];
 
         NSMutableArray<UIMenuElement *> *children = [NSMutableArray arrayWithObjects:detail, rename, nil];
-        if (![self.album.albumID isEqualToString:VPUnclassifiedAlbumID]) {
-            UIAction *remove = [UIAction actionWithTitle:@"移出相册" image:[UIImage systemImageNamed:@"minus.circle"] identifier:nil handler:^(UIAction *action) {
-                [self removeItemFromAlbum:item];
-            }];
-            [children addObject:remove];
-        }
+        UIAction *remove = [UIAction actionWithTitle:@"移出相册" image:[UIImage systemImageNamed:@"minus.circle"] identifier:nil handler:^(UIAction *action) {
+            [self removeItemFromAlbum:item];
+        }];
+        [children addObject:remove];
 
         UIAction *delete = [UIAction actionWithTitle:(item.isImage ? @"删除图片" : @"删除视频") image:[UIImage systemImageNamed:@"trash"] identifier:nil handler:^(UIAction *action) {
             [self confirmDeleteItem:item];

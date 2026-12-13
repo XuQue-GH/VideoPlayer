@@ -482,6 +482,43 @@ static UIImage *VPImageThumbnailForURL(NSURL *url, CGFloat maxPixel) {
     return ok;
 }
 
+- (NSUInteger)deleteItemsAtURLs:(NSArray<NSURL *> *)urls {
+    if (urls.count == 0) { return 0; }
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSMutableArray<NSString *> *paths = [NSMutableArray array];
+    NSMutableDictionary<NSString *, VPVideoItem *> *itemsByPath = [NSMutableDictionary dictionary];
+    for (VPVideoItem *candidate in self.items) { itemsByPath[candidate.url.path] = candidate; }
+
+    NSUInteger removed = 0;
+    for (NSURL *url in urls) {
+        NSError *error = nil;
+        if (![fm fileExistsAtPath:url.path]) { continue; }
+        if (![fm removeItemAtURL:url error:&error]) {
+            VPLogLine(@"Library", @"回滚删除 %@ 失败：%@", url.lastPathComponent,
+                      error.localizedDescription ?: @"未知错误");
+            continue;
+        }
+        VPVideoItem *item = itemsByPath[url.path];
+        if (item) {
+            [self.thumbCache removeObjectForKey:[self thumbKeyForItem:item]];
+            [fm removeItemAtURL:[self thumbURLForItem:item] error:NULL];
+        }
+        removed += 1;
+        [paths addObject:url.path];
+        VPLogLine(@"Library", @"回滚删除 %@", url.lastPathComponent);
+    }
+    if (removed == 0) { return 0; }
+
+    NSMutableArray<VPVideoItem *> *remaining = [NSMutableArray array];
+    for (VPVideoItem *item in self.items) {
+        if (![paths containsObject:item.url.path]) { [remaining addObject:item]; }
+    }
+    self.items = remaining;
+    [[NSNotificationCenter defaultCenter] postNotificationName:VPLibraryDidReloadNotification object:self];
+    [self reload];
+    return removed;
+}
+
 #pragma mark - 重命名
 
 static BOOL VPRenameFail(NSString **errorText, NSString *reason) {

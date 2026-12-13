@@ -2,7 +2,6 @@
 #import "VPLog.h"
 
 NSNotificationName const VPAlbumStoreDidChangeNotification = @"VPAlbumStoreDidChangeNotification";
-NSString * const VPUnclassifiedAlbumID = @"__vp_unclassified__";
 
 static NSString * const VPAlbumStoreFileName = @"albums.plist";
 static NSString * const VPAlbumStoreFolderName = @"VideoPlayer";
@@ -177,10 +176,6 @@ static const NSInteger VPAlbumNameMaxLength = 40;
         if (errorText) { *errorText = @"请输入相册名称。"; }
         return nil;
     }
-    if ([trimmed caseInsensitiveCompare:@"未分类"] == NSOrderedSame) {
-        if (errorText) { *errorText = @"「未分类」是系统保留名称，换一个名字吧。"; }
-        return nil;
-    }
     if (trimmed.length > VPAlbumNameMaxLength) {
         if (errorText) {
             *errorText = [NSString stringWithFormat:@"相册名称最多 %ld 个字符。", (long)VPAlbumNameMaxLength];
@@ -237,10 +232,6 @@ static const NSInteger VPAlbumNameMaxLength = 40;
 - (BOOL)renameAlbumWithID:(NSString *)albumID
                    toName:(NSString *)name
                 errorText:(NSString * _Nullable * _Nullable)errorText {
-    if ([albumID isEqualToString:VPUnclassifiedAlbumID]) {
-        if (errorText) { *errorText = @"「未分类」是系统相册，不能重命名。"; }
-        return NO;
-    }
     VPAlbum *album = [self albumWithID:albumID];
     if (!album) {
         if (errorText) { *errorText = @"相册不存在。"; }
@@ -268,10 +259,6 @@ static const NSInteger VPAlbumNameMaxLength = 40;
 
 - (BOOL)deleteAlbumWithID:(NSString *)albumID
                 errorText:(NSString * _Nullable * _Nullable)errorText {
-    if ([albumID isEqualToString:VPUnclassifiedAlbumID]) {
-        if (errorText) { *errorText = @"「未分类」是系统相册，不能删除。"; }
-        return NO;
-    }
     if (!self.loaded) { [self loadAlbums]; }
 
     NSUInteger index = [self.mutableAlbums indexOfObjectPassingTest:^BOOL(VPAlbum *album, NSUInteger idx, BOOL *stop) {
@@ -312,11 +299,6 @@ static const NSInteger VPAlbumNameMaxLength = 40;
 - (BOOL)addVideoKeys:(NSArray<NSString *> *)videoKeys
            toAlbumID:(NSString *)albumID
            errorText:(NSString * _Nullable * _Nullable)errorText {
-    if ([albumID isEqualToString:VPUnclassifiedAlbumID]) {
-        if (errorText) { *errorText = @"「未分类」由系统自动维护，不能手动添加。"; }
-        return NO;
-    }
-
     VPAlbum *album = [self albumWithID:albumID];
     if (!album) {
         if (errorText) { *errorText = @"相册不存在。"; }
@@ -363,11 +345,6 @@ static const NSInteger VPAlbumNameMaxLength = 40;
 - (BOOL)removeVideoKey:(NSString *)videoKey
            fromAlbumID:(NSString *)albumID
              errorText:(NSString * _Nullable * _Nullable)errorText {
-    if ([albumID isEqualToString:VPUnclassifiedAlbumID]) {
-        if (errorText) { *errorText = @"「未分类」由系统自动维护，不能手动移出。"; }
-        return NO;
-    }
-
     VPAlbum *album = [self albumWithID:albumID];
     if (!album) {
         if (errorText) { *errorText = @"相册不存在。"; }
@@ -392,7 +369,7 @@ static const NSInteger VPAlbumNameMaxLength = 40;
     return YES;
 }
 
-- (NSArray<NSString *> *)unclassifiedVideoKeysForAllKeys:(NSArray<NSString *> *)allKeys {
+- (NSArray<NSString *> *)keysWithoutAlbumForAllKeys:(NSArray<NSString *> *)allKeys {
     if (!self.loaded) { [self loadAlbums]; }
     NSMutableSet<NSString *> *classified = [NSMutableSet set];
     for (VPAlbum *album in self.mutableAlbums) {
@@ -404,6 +381,16 @@ static const NSInteger VPAlbumNameMaxLength = 40;
         if (key.length > 0 && ![classified containsObject:key]) {
             [result addObject:key];
         }
+    }
+    return result;
+}
+
+- (NSArray<VPAlbum *> *)albumsContainingVideoKey:(NSString *)videoKey {
+    if (!self.loaded) { [self loadAlbums]; }
+    if (videoKey.length == 0) { return @[]; }
+    NSMutableArray<VPAlbum *> *result = [NSMutableArray array];
+    for (VPAlbum *album in self.mutableAlbums) {
+        if ([album.videoKeys containsObject:videoKey]) { [result addObject:album]; }
     }
     return result;
 }

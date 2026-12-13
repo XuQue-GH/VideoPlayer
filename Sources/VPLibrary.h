@@ -49,6 +49,10 @@ typedef NS_ENUM(NSInteger, VPMediaKind) {
 
 - (BOOL)deleteItem:(VPVideoItem *)item;
 
+/// 批量删除文件并刷新一次列表。给「取消导入」回滚刚拷进来的文件用。
+/// 返回实际删掉的数量。
+- (NSUInteger)deleteItemsAtURLs:(NSArray<NSURL *> *)urls;
+
 /// 重命名（只改主文件名，扩展名固定不变）。缩略图会一起迁移。
 /// 失败时 errorText 返回给用户看的原因。
 - (BOOL)renameItem:(VPVideoItem *)item toBaseName:(NSString *)baseName error:(NSString * _Nullable * _Nullable)errorText;

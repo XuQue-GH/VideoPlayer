@@ -3,10 +3,8 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-/// 视频库：导航栏大标题、列表、导入、设置入口。
+/// 相册首页：两列相册网格、导入、新建相册、设置与诊断入口。
 @interface VPLibraryViewController : UIViewController
-
-- (void)playItem:(VPVideoItem *)item;
 
 @end
 
