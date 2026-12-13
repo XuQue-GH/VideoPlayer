@@ -882,7 +882,7 @@
     if (pending.count == 0) { return; }
     NSArray<NSURL *> *urls = [pending copy];
     [pending removeAllObjects];
-    [self handleImportURLs:urls move:YES];
+    [self handleImportURLs:urls move:NO];
 }
 
 - (void)schedulePendingOpenURLsRetry {
@@ -986,7 +986,9 @@
         return;
     }
     [[VPAppDelegate pendingOpenURLs] removeObjectsInArray:urls];
-    [self handleImportURLs:urls move:YES];
+    // 外部文件一律复制，不移动原件：取消选相册时会删掉这次导入的副本，
+    // 若用移动就会把「文件」或隔空投送里的原件一起删掉。
+    [self handleImportURLs:urls move:NO];
 }
 
 - (void)handleImportURLs:(NSArray<NSURL *> *)urls move:(BOOL)move {

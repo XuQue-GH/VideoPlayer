@@ -111,6 +111,15 @@
 }
 
 /// 下滑关闭也要算作取消，否则导入的文件会既不在相册里、也没人处理。
+- (void)viewDidDisappear:(BOOL)animated {
+    [super viewDidDisappear:animated];
+    // 兜底：极快地下滑关闭时，presentationController 的 delegate 可能还没来得及挂上。
+    if (self.finished) { return; }
+    if (self.isBeingDismissed || self.navigationController.isBeingDismissed) {
+        [self finishWithAlbum:nil dismiss:NO];
+    }
+}
+
 - (void)presentationControllerDidDismiss:(UIPresentationController *)presentationController {
     if (self.finished) { return; }
     self.finished = YES;
@@ -126,10 +135,18 @@
 }
 
 - (void)finishWithAlbum:(VPAlbum *)album {
+    [self finishWithAlbum:album dismiss:YES];
+}
+
+- (void)finishWithAlbum:(VPAlbum *)album dismiss:(BOOL)dismiss {
     if (self.finished) { return; }
     self.finished = YES;
     void (^completion)(VPAlbum *) = self.completion;
     self.completion = nil;
+    if (!dismiss) {
+        if (completion) { completion(album); }
+        return;
+    }
     UIViewController *host = self.host ?: self.presentingViewController;
     [host dismissViewControllerAnimated:YES completion:^{
         if (completion) { completion(album); }
