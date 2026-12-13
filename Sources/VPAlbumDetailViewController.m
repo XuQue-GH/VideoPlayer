@@ -2,7 +2,7 @@
 #import "VPAlbum.h"
 #import "VPAlbumStore.h"
 #import "VPLibrary.h"
-#import "VPVideoCell.h"
+#import "VPMediaGridCell.h"
 #import "VPPlayerViewController.h"
 #import "VPDetailViewController.h"
 #import "VPImageViewController.h"
@@ -12,9 +12,10 @@
 #import "VPLog.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
-@interface VPAlbumDetailViewController () <UITableViewDataSource, UITableViewDelegate, UIDocumentPickerDelegate>
+@interface VPAlbumDetailViewController () <UICollectionViewDataSource, UICollectionViewDelegate, UICollectionViewDelegateFlowLayout, UIDocumentPickerDelegate>
 @property (nonatomic, strong) VPAlbum *album;
-@property (nonatomic, strong) UITableView *tableView;
+@property (nonatomic, strong) UICollectionView *collectionView;
+@property (nonatomic, strong) UICollectionViewFlowLayout *collectionLayout;
 @property (nonatomic, strong) UIView *emptyView;
 @property (nonatomic, strong) UIImageView *emptyIcon;
 @property (nonatomic, strong) UILabel *emptyTitle;
@@ -65,7 +66,7 @@
 
     [self applyNavBarAppearance];
     [self configureNavigationBar];
-    [self buildTableView];
+    [self buildCollectionView];
     [self buildEmptyView];
     [self buildImportOverlay];
 
@@ -139,23 +140,26 @@
     self.navigationItem.rightBarButtonItems = @[add, more];
 }
 
-- (void)buildTableView {
-    self.tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
-    self.tableView.translatesAutoresizingMaskIntoConstraints = NO;
-    self.tableView.backgroundColor = [VPTheme background];
-    self.tableView.separatorColor = [VPTheme separator];
-    self.tableView.separatorInset = UIEdgeInsetsMake(0, 16, 0, 16);
-    self.tableView.rowHeight = 104;
-    self.tableView.dataSource = self;
-    self.tableView.delegate = self;
-    self.tableView.contentInset = UIEdgeInsetsMake(0, 0, 24, 0);
-    [self.tableView registerClass:[VPVideoCell class] forCellReuseIdentifier:@"video"];
-    [self.view addSubview:self.tableView];
+- (void)buildCollectionView {
+    UICollectionViewFlowLayout *layout = [[UICollectionViewFlowLayout alloc] init];
+    layout.scrollDirection = UICollectionViewScrollDirectionVertical;
+    self.collectionLayout = layout;
+
+    self.collectionView = [[UICollectionView alloc] initWithFrame:CGRectZero collectionViewLayout:layout];
+    self.collectionView.translatesAutoresizingMaskIntoConstraints = NO;
+    self.collectionView.backgroundColor = [VPTheme background];
+    self.collectionView.alwaysBounceVertical = YES;
+    self.collectionView.showsVerticalScrollIndicator = YES;
+    self.collectionView.dataSource = self;
+    self.collectionView.delegate = self;
+    [self.collectionView registerClass:[VPMediaGridCell class]
+            forCellWithReuseIdentifier:@"media"];
+    [self.view addSubview:self.collectionView];
     [NSLayoutConstraint activateConstraints:@[
-        [self.tableView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [self.tableView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [self.tableView.topAnchor constraintEqualToAnchor:self.view.topAnchor],
-        [self.tableView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor]
+        [self.collectionView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [self.collectionView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [self.collectionView.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+        [self.collectionView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor]
     ]];
 }
 
@@ -424,14 +428,14 @@
     }
     self.items = items;
     self.title = self.album.name;
-    [self.tableView reloadData];
+    [self.collectionView reloadData];
     [self updateEmptyState];
 }
 
 - (void)updateEmptyState {
     BOOL empty = self.items.count == 0;
     self.emptyView.hidden = !empty;
-    self.tableView.hidden = empty;
+    self.collectionView.hidden = empty;
 
     if (!empty) { return; }
     self.emptyIcon.image = [UIImage systemImageNamed:@"rectangle.stack"];
@@ -452,11 +456,11 @@
 - (void)libraryItemUpdated:(NSNotification *)note {
     VPVideoItem *item = [note.object isKindOfClass:[VPVideoItem class]] ? note.object : nil;
     if (!item) { return; }
-    NSUInteger row = [self.items indexOfObjectIdenticalTo:item];
-    if (row == NSNotFound) { return; }
-    NSIndexPath *indexPath = [NSIndexPath indexPathForRow:(NSInteger)row inSection:0];
-    if (![[self.tableView indexPathsForVisibleRows] containsObject:indexPath]) { return; }
-    [self.tableView reloadRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationNone];
+    NSUInteger index = [self.items indexOfObjectIdenticalTo:item];
+    if (index == NSNotFound) { return; }
+    NSIndexPath *indexPath = [NSIndexPath indexPathForItem:(NSInteger)index inSection:0];
+    if (![[self.collectionView indexPathsForVisibleItems] containsObject:indexPath]) { return; }
+    [self.collectionView reloadItemsAtIndexPaths:@[indexPath]];
 }
 
 #pragma mark - 操作
@@ -904,102 +908,106 @@
     });
 }
 
-#pragma mark - UITableView
+#pragma mark - UICollectionView
 
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    CGFloat width = self.collectionView.bounds.size.width;
+    if (width <= 0) { return; }
+    CGFloat side = floor((width - 16.0 * 2 - 8.0 * 2) / 3.0);
+    if (side < 1) { return; }
+    if (fabs(self.collectionLayout.itemSize.width - side) < 0.5) { return; }
+    self.collectionLayout.itemSize = CGSizeMake(side, side);
+    [self.collectionLayout invalidateLayout];
+}
+
+- (NSInteger)collectionView:(UICollectionView *)collectionView numberOfItemsInSection:(NSInteger)section {
     return self.items.count;
 }
 
-- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
-    VPVideoCell *cell = [tableView dequeueReusableCellWithIdentifier:@"video" forIndexPath:indexPath];
-    [cell configureWithItem:self.items[indexPath.row]];
-    cell.accessoryType = UITableViewCellAccessoryDetailButton;
-    cell.tintColor = [VPTheme accent];
+- (UICollectionViewCell *)collectionView:(UICollectionView *)collectionView
+                  cellForItemAtIndexPath:(NSIndexPath *)indexPath {
+    VPMediaGridCell *cell = [collectionView dequeueReusableCellWithReuseIdentifier:@"media" forIndexPath:indexPath];
+    [cell configureWithItem:self.items[indexPath.item]];
     return cell;
 }
 
-- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
-    [tableView deselectRowAtIndexPath:indexPath animated:YES];
-    [self playItem:self.items[indexPath.row]];
+- (void)collectionView:(UICollectionView *)collectionView didSelectItemAtIndexPath:(NSIndexPath *)indexPath {
+    [collectionView deselectItemAtIndexPath:indexPath animated:YES];
+    if (indexPath.item >= self.items.count) { return; }
+    [self playItem:self.items[indexPath.item]];
 }
 
-- (void)tableView:(UITableView *)tableView accessoryButtonTappedForRowWithIndexPath:(NSIndexPath *)indexPath {
-    if (indexPath.row >= self.items.count) { return; }
-    VPVideoItem *item = self.items[indexPath.row];
+- (UIEdgeInsets)collectionView:(UICollectionView *)collectionView
+                        layout:(UICollectionViewLayout *)collectionViewLayout
+        insetForSectionAtIndex:(NSInteger)section {
+    return UIEdgeInsetsMake(8, 16, 24, 16);
+}
 
-    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:item.name
-                                                                   message:nil
-                                                            preferredStyle:UIAlertControllerStyleActionSheet];
+- (CGFloat)collectionView:(UICollectionView *)collectionView
+                   layout:(UICollectionViewLayout *)collectionViewLayout
+minimumInteritemSpacingForSectionAtIndex:(NSInteger)section {
+    return 8;
+}
+
+- (CGFloat)collectionView:(UICollectionView *)collectionView
+                   layout:(UICollectionViewLayout *)collectionViewLayout
+minimumLineSpacingForSectionAtIndex:(NSInteger)section {
+    return 8;
+}
+
+- (UIContextMenuConfiguration *)collectionView:(UICollectionView *)collectionView
+        contextMenuConfigurationForItemAtIndexPath:(NSIndexPath *)indexPath
+                                             point:(CGPoint)point {
+    if (indexPath.item >= self.items.count) { return nil; }
+    VPVideoItem *item = self.items[indexPath.item];
     __weak typeof(self) weakSelf = self;
-    if (item.isImage) {
-        [sheet addAction:[UIAlertAction actionWithTitle:@"查看图片" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-            dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf playItem:item]; });
-        }]];
-    } else {
-        [sheet addAction:[UIAlertAction actionWithTitle:@"详情" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-            dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf openDetailForItem:item]; });
-        }]];
-    }
-    [sheet addAction:[UIAlertAction actionWithTitle:@"重命名" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-        dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf presentRenameForItem:item]; });
-    }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"移出相册" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-        dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf removeItemFromAlbum:item]; });
-    }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:(item.isImage ? @"删除图片" : @"删除视频") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
-        dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf confirmDeleteItem:item]; });
-    }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-
-    UITableViewCell *cell = [tableView cellForRowAtIndexPath:indexPath];
-    if (cell) {
-        sheet.popoverPresentationController.sourceView = cell;
-        sheet.popoverPresentationController.sourceRect = cell.bounds;
-    }
-    [self presentViewController:sheet animated:YES completion:nil];
-}
-
-- (UISwipeActionsConfiguration *)tableView:(UITableView *)tableView trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath {
-    VPVideoItem *item = self.items[indexPath.row];
-    UIContextualAction *remove = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleNormal
-                                                                         title:@"移出相册"
-                                                                       handler:^(UIContextualAction *action, UIView *sourceView, void (^completionHandler)(BOOL)) {
-        completionHandler(YES);
-        [self removeItemFromAlbum:item];
-    }];
-    remove.backgroundColor = [VPTheme accent];
-    return [UISwipeActionsConfiguration configurationWithActions:@[remove]];
-}
-
-- (UIContextMenuConfiguration *)tableView:(UITableView *)tableView contextMenuConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath point:(CGPoint)point {
-    VPVideoItem *item = self.items[indexPath.row];
-    __weak typeof(self) weakSelf = self;
-    return [UIContextMenuConfiguration configurationWithIdentifier:nil previewProvider:nil actionProvider:^UIMenu *(NSArray<UIMenuElement *> *suggestedActions) {
+    return [UIContextMenuConfiguration configurationWithIdentifier:nil
+                                                     previewProvider:nil
+                                                     actionProvider:^UIMenu *(NSArray<UIMenuElement *> *suggestedActions) {
         __strong typeof(weakSelf) self = weakSelf;
         if (!self) { return nil; }
 
-        UIAction *detail = [UIAction actionWithTitle:(item.isImage ? @"查看图片" : @"详情")
-                                              image:[UIImage systemImageNamed:(item.isImage ? @"photo" : @"info.circle")]
-                                         identifier:nil
-                                            handler:^(UIAction *action) {
+        UIAction *open = [UIAction actionWithTitle:(item.isImage ? @"查看图片" : @"播放")
+                                             image:[UIImage systemImageNamed:(item.isImage ? @"photo" : @"play.fill")]
+                                        identifier:nil
+                                           handler:^(UIAction *action) {
             [self playItem:item];
         }];
 
-        UIAction *rename = [UIAction actionWithTitle:@"重命名" image:[UIImage systemImageNamed:@"pencil"] identifier:nil handler:^(UIAction *action) {
+        UIAction *rename = [UIAction actionWithTitle:@"重命名"
+                                               image:[UIImage systemImageNamed:@"pencil"]
+                                          identifier:nil
+                                             handler:^(UIAction *action) {
             [self presentRenameForItem:item];
         }];
 
-        NSMutableArray<UIMenuElement *> *children = [NSMutableArray arrayWithObjects:detail, rename, nil];
-        UIAction *remove = [UIAction actionWithTitle:@"移出相册" image:[UIImage systemImageNamed:@"minus.circle"] identifier:nil handler:^(UIAction *action) {
+        UIAction *remove = [UIAction actionWithTitle:@"移出相册"
+                                               image:[UIImage systemImageNamed:@"minus.circle"]
+                                          identifier:nil
+                                             handler:^(UIAction *action) {
             [self removeItemFromAlbum:item];
         }];
-        [children addObject:remove];
 
-        UIAction *delete = [UIAction actionWithTitle:(item.isImage ? @"删除图片" : @"删除视频") image:[UIImage systemImageNamed:@"trash"] identifier:nil handler:^(UIAction *action) {
+        UIAction *delete = [UIAction actionWithTitle:(item.isImage ? @"删除图片" : @"删除视频")
+                                               image:[UIImage systemImageNamed:@"trash"]
+                                          identifier:nil
+                                             handler:^(UIAction *action) {
             [self confirmDeleteItem:item];
         }];
         delete.attributes = UIMenuElementAttributesDestructive;
-        [children addObject:delete];
+
+        NSMutableArray<UIMenuElement *> *children = [NSMutableArray arrayWithObjects:open, nil];
+        if (!item.isImage) {
+            UIAction *info = [UIAction actionWithTitle:@"详情"
+                                                 image:[UIImage systemImageNamed:@"info.circle"]
+                                            identifier:nil
+                                               handler:^(UIAction *action) {
+                [self openDetailForItem:item];
+            }];
+            [children addObject:info];
+        }
+        [children addObjectsFromArray:@[rename, remove, delete]];
         return [UIMenu menuWithTitle:item.name children:children];
     }];
 }

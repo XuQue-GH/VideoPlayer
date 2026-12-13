@@ -4,7 +4,8 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-@interface VPVideoCell : UITableViewCell
+/// 相册内部的 1:1 媒体方块：缩略图铺满，视频右下角显示时长。
+@interface VPMediaGridCell : UICollectionViewCell
 
 - (void)configureWithItem:(VPVideoItem *)item;
 
